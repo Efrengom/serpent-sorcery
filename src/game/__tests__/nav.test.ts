@@ -3,7 +3,10 @@ import { clampCamera, inView, viewRect } from '../camera';
 import { DIRECTOR, ENEMIES, EVOLUTIONS, NAV } from '../config';
 import { updateShots } from '../combat';
 import { ringPoint, spawnEnemy, updateDirector, updateEnemies, updatePortals } from '../enemies';
-import { flowAngle, flowDistance, refreshFlowField } from '../nav';
+import { buildLayout } from '../maps';
+import { RUINS } from '../maps/ruins';
+import type { MapDef } from '../maps/types';
+import { createFlowField, flowAngle, flowDistance, refreshFlowField } from '../nav';
 import { emptyMetaLevels } from '../progression';
 import { castSpell } from '../spells';
 import { clearanceAt } from '../terrain';
@@ -13,6 +16,53 @@ const DT = 1 / 120;
 
 function newWorld(seed = 11): World {
   return createWorld(emptyMetaLevels(), () => undefined, seed);
+}
+
+/**
+ * A small map of the tests' own, so they don't hang on any real map's layout: a long wall across
+ * the middle (a way round at either end) and a pillar off to the east, above open ground.
+ */
+const TEST_MAP: MapDef = {
+  ...RUINS,
+  id: 'ruins',
+  cell: 100,
+  grid: [
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '.....####################.....',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............................',
+    '..............bbbbbbbbbbbb....',
+    '..............bbbbbbSbbbbb....',
+    '..............................',
+  ],
+  landmarks: {},
+  pieces: [{ solid: { shape: 'circle', name: 'pillar', x: 2700, y: 500, r: 34 } }],
+  optional: {},
+  jitter: 0,
+  breakables: { ...RUINS.breakables, largeSlots: [], smallCount: 0 },
+};
+
+/** A world on the test map, with nothing of the run's own map left in it. */
+function testWorld(): World {
+  const w = newWorld();
+  w.map = buildLayout(TEST_MAP, 1);
+  w.flow = createFlowField(w.map);
+  w.breakables.length = 0;
+  w.sites.length = 0;
+  return w;
 }
 
 /** Puts the serpent (and the camera) at (x, y) and refreshes the paths to it. */
@@ -42,15 +92,15 @@ function foe(w: World, kind: Enemy['kind'], x: number, y: number): Enemy {
 
 describe('the flow field', () => {
   it('leads around a wall to the serpent, by a path longer than the straight line', () => {
-    const w = newWorld();
-    // The serpent below the Broken Gate's wall, a foe above it: the way is round the end or through the gate.
-    placeSerpent(w, 2400, 3300);
-    const p = { x: 2400, y: 2600 };
+    const w = testWorld();
+    // The serpent below the long wall, a foe above it: the way is round one end.
+    placeSerpent(w, 1500, 1400);
+    const p = { x: 1500, y: 700 };
     const path = flowDistance(w.flow, p.x, p.y);
     expect(path).toBeGreaterThan(Math.hypot(0, 700) + 300);
-    expect(flowDistance(w.flow, 2400, 2900)).toBe(Infinity); // inside the wall
+    expect(flowDistance(w.flow, 1500, 1050)).toBe(Infinity); // inside the wall
     let steps = 0;
-    while (Math.hypot(p.x - 2400, p.y - 3300) > 60 && steps < 400) {
+    while (Math.hypot(p.x - 1500, p.y - 1400) > 60 && steps < 400) {
       const a = flowAngle(w.flow, p.x, p.y)!;
       p.x += Math.cos(a) * 20;
       p.y += Math.sin(a) * 20;
@@ -61,10 +111,10 @@ describe('the flow field', () => {
   });
 
   it('brings a pack of chasers round the wall to the serpent, none stuck', () => {
-    const w = newWorld();
-    placeSerpent(w, 2400, 3300);
+    const w = testWorld();
+    placeSerpent(w, 1500, 1400);
     w.spawnAcc = -1e9;
-    const pack = Array.from({ length: 12 }, (_, i) => foe(w, 'chaser', 2000 + (i % 6) * 160, 2560 + Math.floor(i / 6) * 120));
+    const pack = Array.from({ length: 12 }, (_, i) => foe(w, 'chaser', 1100 + (i % 6) * 160, 600 + Math.floor(i / 6) * 120));
     const reached = new Set<number>();
     let worstStuck = 0;
     for (let i = 0; i < 40 / DT && reached.size < pack.length; i++) {
@@ -160,11 +210,11 @@ describe('fair attacks', () => {
   });
 
   it('a brute that charges into a pillar staggers for longer', () => {
-    const w = newWorld();
-    placeSerpent(w, 600, 3000);
+    const w = testWorld();
+    placeSerpent(w, 600, 1700);
     w.spawnAcc = -1e9;
-    // Straight up at the colonnade's middle pillar.
-    const b = foe(w, 'brute', 3200, 1000);
+    // Straight up at the pillar.
+    const b = foe(w, 'brute', 2700, 720);
     Object.assign(b, { state: 'attack', stateTime: 0, aim: -Math.PI / 2 });
     let recovering = 0;
     for (let i = 0; i < 4 / DT; i++) {
@@ -172,22 +222,22 @@ describe('fair attacks', () => {
       if (b.state === 'recover') recovering += DT;
       else if (recovering > 0) break;
     }
-    expect(b.y).toBeGreaterThan(780 + 34 + ENEMIES.brute.radius - 15);
+    expect(b.y).toBeGreaterThan(500 + 34 + ENEMIES.brute.radius - 15);
     expect(recovering).toBeCloseTo(ENEMIES.brute.recover * ENEMIES.brute.bonkStagger, 1);
   });
 });
 
 describe('solids and spells', () => {
   it('stop hostile shots and Arcane Lance beams', () => {
-    const w = newWorld();
-    placeSerpent(w, 3200, 1300, Math.PI / 2);
-    // A shot fired up at the colonnade pillar from just below it.
-    w.shots.push({ x: 3200, y: 950, vx: 0, vy: -300, r: 8, damage: 5, life: 5, spin: 0, source: { kind: 'caster', attack: 'shot' }, look: 'orb' });
+    const w = testWorld();
+    placeSerpent(w, 2700, 1000, Math.PI / 2);
+    // A shot fired up at the pillar from just below it.
+    w.shots.push({ x: 2700, y: 670, vx: 0, vy: -300, r: 8, damage: 5, life: 5, spin: 0, source: { kind: 'caster', attack: 'shot' }, look: 'orb' });
     for (let i = 0; i < 1 / DT && w.shots.length; i++) updateShots(w, DT);
     expect(w.shots).toHaveLength(0);
 
     w.evolved.bolt = true;
-    castSpell(w, 'bolt', { x: 3200, y: 300 });
+    castSpell(w, 'bolt', { x: 2700, y: 50 });
     const beam = w.beams[0];
     expect(Math.hypot(beam.x1 - beam.x0, beam.y1 - beam.y0)).toBeLessThan(EVOLUTIONS.bolt.beamLength - 200);
   });

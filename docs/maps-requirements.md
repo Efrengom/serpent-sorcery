@@ -82,8 +82,9 @@ These are the constraints the design has to work with:
 
   Procedural generation is a non-goal (see section 17).
 - **L1a. Authoring format.** Hand-placing every solid on an 8000×4400 map would be slow and hard to review, so each map file has two parts:
-  - **A text grid** for the structure: one character per 200×200-unit cell, about 40×22 characters. It marks walls, open floor, hazard areas, the start, boss clearings and landmarks. Wall cells merge into larger rectangles.
+  - **A text grid** for the structure: one character per 200×200-unit cell, about 40×22 characters, or per 100×100 cell for a finer layout (the rebuilt Ruins is 64×36, the rebuilt Catacombs 80×44, the rebuilt Hollows 76×42, its walls all placed on top as rough masses). It marks walls (`#` standing, `x` crumbling: as solid, drawn lower), open floor, hazard areas, the start, boss clearings and landmarks. Wall cells merge into larger rectangles.
   - **A list of freely placed pieces** on top: pillars, statues, ridges and breakable slots. Each gets a small seeded jitter.
+  - **Ground patches and props**, for the art only: patches of other floor (mosaic, worn causeways, broken flagstones, moss, standing water, silt, steps, ash, cinder, columnar basalt, snow, heaped bones, ledger stones, a carpet, paving laid in rings, mycelium, a glowing pool) in the same three shapes, later ones over earlier ones, and props lying about. They have no effect on play, so the rules below don't look at them.
 
   The layout can be read at a glance in the file, and the validator works on the same grid.
 - **L1b. Landmarks.** On a map this big, players need points to steer by. Each map has 4–6 named landmarks: distinct set pieces such as a fallen colossus, a giant mushroom ring or a frozen bell tower. They're shown on the minimap and drawn larger than ordinary props.
@@ -99,7 +100,14 @@ These are the constraints the design has to work with:
     They're spread so that every open point is within about 1900 units (10 s of travel) of one. The boss arrives at the nearest one (E9).
   - **No overlaps.** Breakable slots and hazards don't overlap solids. Hazards leave clear paths around them.
   - **Open ground.** At least 55% of the map is open floor, so it never feels like a maze.
-- **L4. Map edge.** The map boundary is a wall with today's rules. Each theme draws its own boundary: ruin walls, root walls, crypt walls, basalt cliffs.
+- **L4. Map edge.** The map boundary is a wall with today's rules. Each theme draws its own boundary: ruin walls, undergrowth, crypt walls, basalt cliffs.
+
+  Rock standing out from the edge needs care, though the validator passes it. Two rocks close together along an edge make a bay walled on three sides, and a serpent fleeing foes into a bay can only get out past them. Each inside corner can also bounce the head straight into its other face. The first rebuilt Ember had such bays, and the balance bot died in 6 runs of 8 there, almost all of it from the edge wall. So:
+  - no edge rock stands beside a boss clearing, since that's where the fighting is;
+  - edge rocks stand well apart (Ember's are at least 1300 apart along an edge);
+  - a block filling a map corner is one plain rectangle, not stepped.
+
+  After any layout change, check stone damage and deaths with the balance bot against the map's previous figures.
 
 ## 6. Obstacles and hazards
 
@@ -135,7 +143,9 @@ Hazards are zones on the ground that you can pass through. Each is shown by shap
   - the colourblind-safe hazard stripes when that option is on
 
   They hit enemies too.
-- **O9. Ice.** It changes handling without doing damage: the turn rate is halved while the head is on ice, so turns are wider. It's drawn with a sheen and a clear edge, so you can see it coming.
+- **O7b. Natural shapes.** A hazard or solid shape can be `rough`: its edge wanders in and out by up to that many units, following one smooth noise over the whole world, so overlapping shapes still merge cleanly. The wander is part of the shape's distance, so the damage, the bots, the foes' paths, the validator, the minimap and the art all agree on where the edge is. The Ember's lava, the Catacombs' ice, the Hollows' brambles and its thickets of shrubbery use 30–50. Where rough shapes overlap, they need to overlap well (and crooks between them filled), or the wander can open a slit or a pocket; the validator finds these.
+- **O7c. Bridges.** A map's `bridges` are rectangles cut out of every hazard lookup: dry ground over lava that runs on unbroken beneath. Each is drawn as a humped stone deck with kerbs, its south face (inside the rectangle, as a solid's face is) on arches with the lava glowing under them, casting a shadow on the lava; the lava's live crust slides under it. A deck's ends must stand on dry ground, which the map test checks.
+- **O9. Ice.** It changes handling without doing damage: the turn rate is halved while the head is on ice, so turns are wider. It's drawn with a clear edge, so you can see it coming: a white rim and a crust of frost, then clear ice cracked into plates, palest where it's shallow (the floor's joints showing through) and darker blue where it's deep. A sheen sweeps across each sheet as a whole (touching ice zones count as one), clipped to the true wandering edge (O7b).
 - **O10. Pathing around hazards.** Enemies avoid hazards when finding a path, unless they're immune. They don't avoid being knocked into them.
 - **O11. Death recap names.** Every solid and hazard has a name, for example "a basalt column", "lava", "a spore vent", "falling icicles" or "the catacomb walls".
 
@@ -298,7 +308,7 @@ Each map uses the same four slots, so the spawn director's weights and alive cap
 - **A1. Both art styles.** Every map, solid, hazard, breakable, pickup, buff icon, enemy and boss exists in both Classic and Pixel.
   - **The two existing looks** (violet ruins, Ember Depths) become maps 1 and 4.
   - **The two new maps** get new palettes: bioluminescent teal and magenta for the Hollows, pale ice blue and navy for the Catacombs.
-- **A2. Drawing order.** Solids are drawn flat, top-down, with a drop shadow. Everything that moves draws above them, so a pillar never hides the head, a foe or a telegraph.
+- **A2. Drawing order.** Solids are drawn top-down from a little south of overhead, each at its own height: the top is the footprint lifted by that height, and the south face fills the strip below it, both inside the footprint, with a shadow cast down-right as long as the solid is tall. Everything that moves draws above them, so a pillar never hides the head, a foe or a telegraph, and what you see is what you hit.
 - **A3. Floors in chunks, in both styles.** Both art styles draw the floor in chunks.
   - **Classic** uses chunks of about 512 world units.
   - **Pixel** uses chunks of 256×256 art pixels, which is 640 world units.
@@ -416,7 +426,7 @@ Each phase is one PR that ships something playable:
    For now it's the second map (Phase 4 moved it to fourth).
 
    **Built.** Where it differs from this plan:
-   - **The Ember Depths** is 7200×4000: a lava river runs north to south from the Lava Falls, crossed by three bridges, with the Caldera (the start), the Forge and the Obsidian Spires as its landmarks, three lava pools and 12 eruption vents. Its five clearings are the Caldera, the Forge Yard north of the Forge, two west courts and one beside the Spires: placed so every dry spot is within 1900 path units of one. Its small and large breakables are geodes and braziers.
+   - **The Ember Depths** is 7200×4000: a lava river runs unbroken north to south from under the Lava Falls, crossed by three bridges, with the Caldera (the start), the Lava Falls, the Forge, the Obsidian Spires and the Molten Lake as its landmarks, five more lava pools and 12 eruption vents. Its five clearings are the Caldera, a court by the falls, the Forge's yard, a court beside the Spires and one south of the middle bridge: placed so every dry spot is within 1900 path units of one. Its small and large breakables are geodes and braziers.
    - **The way down** opens where the boss fell, unless that's in stone or lava (a boss can die in lava): then it opens on the nearest dry, open ground. It has an edge arrow while off-screen, a minimap marker, and no breakable refills while it's open.
    - **The dev shortcut** is `?depth=N` (dev builds only). The map follows from the depth, since the order is fixed.
    - **Clearing reach** (L3) is measured from dry ground: nobody waits for a boss standing in lava.
@@ -425,7 +435,7 @@ Each phase is one PR that ships something playable:
 4. **Mycelium Hollows and Rimefrost Catacombs** (large). Two new themes, brambles, spore vents, ice and icicles, eight foes and two bosses. The final four-map order is set here.
 
    **Built.** Where it differs from this plan:
-   - **The order** is Ruins, Hollows, Catacombs, Ember Depths, as planned. The Hollows is 7600×4200 (the Glowcap Ring where you arrive, the Spore Grotto, the Heartroot, the Fallen Giant, the Bramble Thicket); the Catacombs 8000×4400 (the Bell Court, the Ossuary, the Crypt of Kings, the Frozen Lake). Both have five clearings, two of them drawn in from the corners so the strip behind a walled landmark stays in reach.
+   - **The order** is Ruins, Hollows, Catacombs, Ember Depths, as planned. The Hollows is 7600×4200 (the Glowcap Ring where you arrive, the Spore Grotto, the Heartroot, the Fallen Giant, the Bramble Thicket); the Catacombs 8000×4400 (the Bell Court, the Ossuary, the Crypt of Kings, the Frozen Lake). Both have five clearings, two of them drawn in from the corners so the strip behind a walled landmark stays in reach. The Catacombs was later rebuilt on the finer grid with two more landmarks, the Galleries (free-standing burial stacks) and the Breach (a glacier bursting through the north-east corner); its five clearings are the Bell Court and a court in each quarter, and its edge has a single buttress, well away from the courts (L4). The Hollows was rebuilt the same way with a sixth landmark, the Luminous Pool (art only, in the north-east court): a cavern with no straight walls, its walls thickets of dense shrubbery (rough circles; "the undergrowth" in the death recap), the Heartroot's five roots curving smooth splines kept at least 58° apart (closer, the wedge between two traps the serpent), the Fallen Giant a mushroom on its side.
    - **Hazard cells** in the grid: `~` lava, `%` brambles, `=` ice, plus placed circles. Ice is harmless, so the "dry paths round every hazard" rule only counts lava and brambles; any hazard still keeps out of clearings, the start and vents.
    - **Vents** make each map's own burst: eruptions (Ember), spore puffs (Hollows, radius 100, 10 damage) and falling icicles (Catacombs, radius 60, 15 damage), all with a 1 s circle.
    - **Every foe paths round stinging ground**, natives included, since they share one flow field; natives just aren't hurt when they cross it. Spawns avoid it too.
@@ -434,7 +444,7 @@ Each phase is one PR that ships something playable:
    - **Frost Archer's icicle** stops at stone and at the serpent like other shots; "piercing" wasn't needed.
    - **Wraith** ignores the flow field and drifts straight at the serpent through interior stone (never the boundary), taking 40% less damage while inside it.
    - **Sporemaw**: spore fan, a burrowing charge (underground down its telegraphed lane, erupting under a circle at the end), summons Sporelings and Puffcaps, volley. **Rimecoil**: icicle fan (its lines show through the wind-up), rings of ice laid round the serpent rather than the clearing, summons Bone Rattlers and Frost Archers, charges.
-   - **Wall names** come from each map: "the ruin walls", "the root walls", "the catacomb walls", "the basalt cliffs".
+   - **Wall names** come from each map: "the ruin walls", "the root walls", "the catacomb walls", "the basalt cliffs" (the Hollows' became "the undergrowth" when its walls were rebuilt as shrubbery).
 5. **Polish** (small to medium). The map atlas and records, a balance pass across all four maps, and optionally per-map music variations.
 
    **Built.** Where it differs from this plan:

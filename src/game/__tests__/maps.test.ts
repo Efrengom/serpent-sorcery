@@ -17,6 +17,42 @@ const rect: Solid = { shape: 'rect', name: 'wall', x0: 400, y0: 400, x1: 600, y1
 const capsule: Solid = { shape: 'capsule', name: 'column', ax: 300, ay: 300, bx: 500, by: 300, r: 28 };
 
 describe('terrain distances', () => {
+  it('lets a rough edge wander in and out by up to its roughness, the same for every shape over a point', () => {
+    const pool = { shape: 'circle', name: 'lava', x: 1000, y: 1000, r: 200, rough: 40 } as const;
+    const smooth = { ...pool, rough: undefined };
+    let inward = 0;
+    let outward = 0;
+    for (let a = 0; a < Math.PI * 2; a += 0.05) {
+      const x = 1000 + Math.cos(a) * 200;
+      const y = 1000 + Math.sin(a) * 200;
+      const d = solidDistance(pool, x, y);
+      expect(solidDistance(smooth, x, y)).toBeCloseTo(0, 6);
+      expect(Math.abs(d)).toBeLessThanOrEqual(40);
+      if (d > 8) inward++;
+      if (d < -8) outward++;
+    }
+    // It does wander, both ways, so a pool isn't a drawn circle.
+    expect(inward).toBeGreaterThan(0);
+    expect(outward).toBeGreaterThan(0);
+    // The index finds the edge wherever it wandered to.
+    const index = buildSolidIndex([pool], 3000, 3000);
+    for (let a = 0; a < Math.PI * 2; a += 0.3) {
+      const x = 1000 + Math.cos(a) * 230;
+      const y = 1000 + Math.sin(a) * 230;
+      expect(clearanceAt(index, x, y)).toBeCloseTo(solidDistance(pool, x, y), 6);
+    }
+  });
+
+  it("takes an index's cuts out of its shapes: inside one a point is clear, measured to the cut's edge", () => {
+    const river = { shape: 'capsule', name: 'lava', ax: 1000, ay: 0, bx: 1000, by: 2000, r: 150 } as const;
+    const index = buildSolidIndex([river], 3000, 3000);
+    index.cuts = [{ shape: 'rect', name: 'lava', x0: 800, y0: 900, x1: 1200, y1: 1100 }];
+    expect(clearanceAt(index, 1000, 1000)).toBeCloseTo(100, 6);
+    expect(clearanceAt(index, 1000, 1000, false)).toBeCloseTo(-150, 6);
+    expect(clearanceAt(index, 1000, 800)).toBeCloseTo(-100, 6);
+    expect(clearanceAt(index, 1000, 1500)).toBeCloseTo(-150, 6);
+  });
+
   it('measures signed distance and the outward normal for every shape', () => {
     const out = { d: 0, nx: 0, ny: 0, solid: null };
     expect(solidDistance(circle, 560, 500, out)).toBeCloseTo(30, 6);
@@ -101,9 +137,11 @@ describe('bouncing off solids', () => {
 
   it('names what the serpent ran into, on a map', () => {
     const map = buildLayout(RUINS, 1);
-    const s = new Snake(3200, 2100, -Math.PI / 2);
+    // Straight up into one of the Rune Plaza's pillars, from open ground below it.
+    const p = map.solids.find((s) => s.name === 'pillar' && s.shape === 'circle')!;
+    if (p.shape !== 'circle') throw new Error('no pillar');
+    const s = new Snake(p.x, p.y + p.r + 200, -Math.PI / 2);
     let hit: SolidName | null = null;
-    // Straight up from the start: through the plaza and into the colonnade's middle pillar.
     for (let i = 0; i < 120 * 10 && !hit; i++) hit = s.update(1 / 120, 0, 0, map);
     expect(hit).toBe('pillar');
     expect(s.steerLock).toBeGreaterThan(0);
@@ -125,7 +163,7 @@ describe('the Sunken Ruins layout', () => {
     expect(map.width / CAMERA.wideViewWidth).toBeGreaterThanOrEqual(4);
     expect(map.height / CAMERA.viewHeight).toBeGreaterThanOrEqual(4.5);
     expect(map.clearings.length).toBeGreaterThanOrEqual(3);
-    expect(map.landmarks.map((l) => l.kind).sort()).toEqual(['colonnade', 'colossus', 'gate', 'hall', 'plaza']);
+    expect(map.landmarks.map((l) => l.kind).sort()).toEqual(['colossus', 'garden', 'gate', 'hall', 'plaza', 'steps']);
     expect(map.torches.length).toBeGreaterThan(20);
     expect(map.start).toEqual({ x: 3200, y: 2100 });
   });
@@ -146,15 +184,24 @@ describe('the Sunken Ruins layout', () => {
   });
 
   it('merges wall cells into as few rectangles as it can', () => {
-    const def: MapDef = { ...RUINS, grid: ['....', '.##.', '.##.', '.#..', 'S...'], landmarks: {}, pieces: [], optional: {} };
+    const def: MapDef = { ...RUINS, cell: 200, grid: ['....', '.##.', '.##.', '.#..', 'S...'], landmarks: {}, pieces: [], optional: {} };
     expect(wallRects(def)).toEqual([
       { x0: 200, y0: 200, x1: 600, y1: 600 },
       { x0: 200, y0: 600, x1: 400, y1: 800 },
     ]);
   });
 
+  it('builds ruined walls from their own cells: as solid as walls, named apart', () => {
+    const def: MapDef = { ...RUINS, cell: 100, grid: ['......', '.##xx.', '......', 'S.....'], landmarks: {}, pieces: [], optional: {} };
+    const inner = buildLayout(def, 1).solids.slice(4);
+    expect(inner).toEqual([
+      { shape: 'rect', name: 'wall', x0: 100, y0: 100, x1: 300, y1: 200 },
+      { shape: 'rect', name: 'ruin', x0: 300, y0: 100, x1: 500, y1: 200 },
+    ]);
+  });
+
   it('names every solid in the death recap', () => {
-    for (const name of ['wall', 'pillar', 'column', 'statue', 'colossus'] as SolidName[]) {
+    for (const name of ['wall', 'ruin', 'pillar', 'column', 'statue', 'colossus', 'obelisk', 'fountain', 'rubble'] as SolidName[]) {
       const key = hurtKey({ kind: 'wall', attack: name });
       expect(describeHurt(key), name).not.toBe(key);
     }
@@ -176,13 +223,52 @@ describe('the Ember Depths layout', () => {
     expect(map.width).toBeLessThanOrEqual(8000);
     expect(map.height).toBeLessThanOrEqual(4400);
     expect(map.clearings.length).toBeGreaterThanOrEqual(3);
-    expect(map.landmarks.map((l) => l.kind).sort()).toEqual(['caldera', 'falls', 'forge', 'spires']);
+    expect(map.landmarks.map((l) => l.kind).sort()).toEqual(['caldera', 'falls', 'forge', 'lavaLake', 'spires']);
     expect(map.hazards.length).toBeGreaterThan(3);
     expect(map.hazardIndex).not.toBeNull();
     expect(map.vents.length).toBeGreaterThanOrEqual(8);
-    // The river cuts the map in two, but the bridges keep both halves on dry ground.
-    expect(clearanceAt(map.hazardIndex!, 3500, 2000)).toBeLessThan(0);
-    expect(clearanceAt(map.hazardIndex!, 3500, 1200)).toBeGreaterThan(0);
+    // The river winds down the map, but its bridges keep both banks on dry ground (and the layout rules check every dry spot is reached).
+    expect(clearanceAt(map.hazardIndex!, 3490, 1675)).toBeLessThan(0);
+    expect(clearanceAt(map.hazardIndex!, 3445, 1225)).toBeGreaterThan(0);
+  });
+
+  it('runs its river unbroken from under the falls to the far edge, dry only on its three bridges', () => {
+    const map = buildLayout(EMBER, 7);
+    const lava = map.zones.lava!;
+    expect(map.bridges).toHaveLength(3);
+    const river = map.hazards.filter((h) => h.shape === 'capsule');
+    // Its stretches share their ends, from the top edge to the bottom one.
+    for (let i = 1; i < river.length; i++) {
+      const [a, b] = [river[i - 1], river[i]];
+      if (a.shape !== 'capsule' || b.shape !== 'capsule') throw new Error('capsules');
+      expect([b.ax, b.ay]).toEqual([a.bx, a.by]);
+    }
+    const [head, tail] = [river[0], river[river.length - 1]];
+    if (head.shape !== 'capsule' || tail.shape !== 'capsule') throw new Error('capsules');
+    expect(head.ay).toBeLessThanOrEqual(0);
+    expect(tail.by).toBeGreaterThanOrEqual(map.height);
+    // Down its middle it's lava all the way, except on a bridge, where the lava runs on underneath.
+    const onBridge = (x: number, y: number) => map.bridges.some((b) => x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1);
+    let bridged = 0;
+    for (const s of river) {
+      if (s.shape !== 'capsule') continue;
+      for (let t = 0; t <= 1; t += 0.05) {
+        const x = s.ax + (s.bx - s.ax) * t;
+        const y = Math.max(5, Math.min(map.height - 5, s.ay + (s.by - s.ay) * t));
+        expect(clearanceAt(lava, x, y, false), `(${x | 0}, ${y | 0})`).toBeLessThan(0);
+        if (onBridge(x, y)) {
+          bridged++;
+          expect(clearanceAt(lava, x, y), `bridge at (${x | 0}, ${y | 0})`).toBeGreaterThan(0);
+        } else expect(clearanceAt(lava, x, y), `(${x | 0}, ${y | 0})`).toBeLessThan(0);
+      }
+    }
+    expect(bridged).toBeGreaterThan(0);
+    // Each bridge spans it: both ends of every deck stand on dry ground.
+    for (const b of map.bridges) {
+      const y = (b.y0 + b.y1) / 2;
+      expect(clearanceAt(lava, b.x0 - 5, y)).toBeGreaterThan(0);
+      expect(clearanceAt(lava, b.x1 + 5, y)).toBeGreaterThan(0);
+    }
   });
 
   it('names every solid and hazard in the death recap', () => {
@@ -207,7 +293,7 @@ describe('the Mycelium Hollows and the Rimefrost Catacombs', () => {
   it('are 4 to 5 views each way, with their landmarks, hazards and vents', () => {
     const hollows = buildLayout(HOLLOWS, 3);
     expect([hollows.width, hollows.height]).toEqual([7600, 4200]);
-    expect(hollows.landmarks.map((l) => l.kind).sort()).toEqual(['fallen', 'glowring', 'grotto', 'heartroot', 'thicket']);
+    expect(hollows.landmarks.map((l) => l.kind).sort()).toEqual(['fallen', 'glowring', 'grotto', 'heartroot', 'pool', 'thicket']);
     expect(hollows.zones.bramble).toBeDefined();
     expect(hollows.zones.lava).toBeUndefined();
     expect(hollows.harmIndex).not.toBeNull();
@@ -215,7 +301,7 @@ describe('the Mycelium Hollows and the Rimefrost Catacombs', () => {
 
     const crypts = buildLayout(CATACOMBS, 3);
     expect([crypts.width, crypts.height]).toEqual([8000, 4400]);
-    expect(crypts.landmarks.map((l) => l.kind).sort()).toEqual(['bellcourt', 'kings', 'lake', 'ossuary']);
+    expect(crypts.landmarks.map((l) => l.kind).sort()).toEqual(['bellcourt', 'breach', 'galleries', 'kings', 'lake', 'ossuary']);
     // Ice is all the Catacombs have, and it doesn't sting.
     expect(crypts.zones.ice).toBeDefined();
     expect(crypts.harmIndex).toBeNull();
@@ -228,7 +314,7 @@ describe('the Mycelium Hollows and the Rimefrost Catacombs', () => {
   });
 
   it('name every solid, wall, hazard and vent in the death recap', () => {
-    for (const name of ['stalk', 'heartroot', 'root', 'cap', 'icePillar', 'sarcophagus', 'roots', 'crypt', 'cliff', 'bramble'] as const) {
+    for (const name of ['stalk', 'heartroot', 'root', 'cap', 'icePillar', 'sarcophagus', 'glacier', 'column', 'statue', 'shrubs', 'crypt', 'cliff', 'bramble'] as const) {
       const key = hurtKey({ kind: 'wall', attack: name });
       expect(describeHurt(key), name).not.toBe(key);
     }

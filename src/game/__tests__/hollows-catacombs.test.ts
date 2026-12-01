@@ -61,10 +61,10 @@ describe('the run’s maps', () => {
 
 describe('brambles and ice', () => {
   it('brambles sting through Stoneskin, and burn every foe but the Hollows’ own', () => {
-    // (Probes sit in the middle of a hazard cell: on a cell's edge the distance is 0, not inside.)
+    // (Probes sit in the middle of the Bramble Thicket's west clump, well inside its wandering edge.)
     const w = newWorld(HOLLOWS);
-    expect(hazardAt(w, 1000, 2300)).toBe('bramble');
-    placeSerpent(w, 1000, 2300);
+    expect(hazardAt(w, 3150, 3350)).toBe('bramble');
+    placeSerpent(w, 3150, 3350);
     w.vents.length = 0;
     w.invuln = 0;
     w.buffs.stoneskin = 20;
@@ -74,8 +74,8 @@ describe('brambles and ice', () => {
     expect(w.buffs.stoneskin).toBe(20);
     expect(describeHurt(Object.keys(w.recap.taken)[0])).toBe('brambles');
 
-    const native = spawnEnemy(w, 'puffcap', 1000, 2300);
-    const stranger = spawnEnemy(w, 'chaser', 1000, 2280);
+    const native = spawnEnemy(w, 'puffcap', 3150, 3350);
+    const stranger = spawnEnemy(w, 'chaser', 3150, 3330);
     const before = [native.hp, stranger.hp];
     for (let i = 0; i < 1 / DT; i++) {
       burnFoe(w, native, DT);
@@ -270,26 +270,27 @@ describe('the Catacombs’ foes', () => {
 
   it('a Wraith drifts through stone, harder to hurt while inside it, and lunges after a warning', () => {
     const w = arena(CATACOMBS);
-    // The Ossuary's north wall (y 400 to 600) lies between it and the serpent.
-    placeSerpent(w, 4000, 1000);
-    const wr = spawnEnemy(w, 'wraith', 4000, 250);
+    // The Ossuary's south wall (y 900 to 1100, west of its door) lies between it and the serpent.
+    expect(clearanceAt(w.map.index, 3200, 1000)).toBeLessThan(0);
+    placeSerpent(w, 3200, 1500);
+    const wr = spawnEnemy(w, 'wraith', 3200, 780);
     wr.elite = null;
     wr.attackTimer = 10;
     let inside = false;
-    for (let i = 0; i < 6 / DT && wr.y < 700; i++) {
+    for (let i = 0; i < 6 / DT && wr.y < 1200; i++) {
       tick(w);
       if (clearanceAt(w.map.index, wr.x, wr.y) < 0) inside = true;
     }
     expect(inside).toBe(true);
-    expect(wr.y).toBeGreaterThan(600);
+    expect(wr.y).toBeGreaterThan(1100);
 
-    wr.x = 4000;
-    wr.y = 500;
+    wr.x = 3200;
+    wr.y = 1000;
     const hp = wr.hp;
     damageEnemy(w, wr, 10, 'bolt', '#fff');
     expect(wr.hp).toBeCloseTo(hp - 10 * ENEMIES.wraith.phaseArmor, 6);
 
-    Object.assign(wr, { x: 4000, y: 800, state: 'move', attackTimer: 0 });
+    Object.assign(wr, { x: 3200, y: 1300, state: 'move', attackTimer: 0 });
     let windupAt = -1;
     let lungeAt = -1;
     for (let i = 0; i < 2 / DT && lungeAt < 0; i++) {

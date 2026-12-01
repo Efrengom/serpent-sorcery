@@ -1,6 +1,6 @@
 import { BREAKABLES, SNAKE } from '../config';
 import { MinHeap, NEIGHBOURS } from '../heap';
-import { clearanceAt, solidDistance } from '../terrain';
+import { clearanceAt, nearestSolid, solidDistance } from '../terrain';
 import type { MapLayout } from './types';
 
 /**
@@ -47,10 +47,11 @@ export function validateLayout(map: MapLayout): LayoutReport {
   for (const p of def.pieces) {
     const s = p.solid;
     // Wall pieces may thicken a grid wall (gate towers); anything else in a wall cell is a typo.
-    if (s.name === 'wall') continue;
+    if (s.name === 'wall' || s.name === 'ruin') continue;
     const [x, y] = s.shape === 'circle' ? [s.x, s.y] : s.shape === 'capsule' ? [(s.ax + s.bx) / 2, (s.ay + s.by) / 2] : [(s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2];
     const row = def.grid[Math.floor(y / def.cell)];
-    if (row?.[Math.floor(x / def.cell)] === '#') issues.push(`a ${s.name} at (${x | 0}, ${y | 0}) sits in a wall cell`);
+    const cell = row?.[Math.floor(x / def.cell)];
+    if (cell === '#' || cell === 'x') issues.push(`a ${s.name} at (${x | 0}, ${y | 0}) sits in a wall cell`);
   }
 
   // Exact (uncapped) clearance: the index only measures up to its margin.
@@ -175,7 +176,8 @@ export function validateLayout(map: MapLayout): LayoutReport {
     for (let i = 0; i < n; i++) {
       const x = bounds.minX + ((i % cols) + 0.5) * cell;
       const y = bounds.minY + (Math.floor(i / cols) + 0.5) * cell;
-      if (clear[i] < 0 && clearanceAt(hz, x, y) < 0) overlap++;
+      // (The Lava Falls pour from their rock: the river starts under it.)
+      if (clear[i] < 0 && clearanceAt(hz, x, y) < 0 && nearestSolid(index, x, y).solid?.name !== 'falls') overlap++;
     }
     if (overlap > 0) issues.push(`a hazard overlaps stone in ${overlap} cells`);
   }
