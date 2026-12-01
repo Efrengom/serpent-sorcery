@@ -23,6 +23,7 @@ export function buildLayout(def: MapDef, seed: number): MapLayout {
     rectSolid(width - wall, -far, width + far, height + far),
   ];
   for (const r of wallRects(def)) solids.push(rectSolid(r.x0, r.y0, r.x1, r.y1));
+  for (const r of wallRects(def, 'x')) solids.push(rectSolid(r.x0, r.y0, r.x1, r.y1, 'ruin'));
 
   // Seeded variation: which optional groups appear, and a little jitter on round pieces.
   const rng = mulberry32((seed ^ hashString(def.id)) >>> 0);
@@ -44,7 +45,15 @@ export function buildLayout(def: MapDef, seed: number): MapLayout {
     ...(Object.keys(HAZARD_CELLS) as (keyof typeof HAZARD_CELLS)[]).flatMap((ch) => wallRects(def, ch).map((r): Hazard => ({ shape: 'rect', name: HAZARD_CELLS[ch], ...r }))),
     ...def.hazards.map((h) => ({ ...h })),
   ];
-  const lookup = (list: Hazard[]) => (list.length > 0 ? buildSolidIndex(list, width, height) : null);
+  // Bridge decks are cut out of every hazard lookup: dry ground over the lava running under them.
+  const bridges = (def.bridges ?? []).map((b) => ({ ...b }));
+  const cuts = bridges.map((b): Hazard => ({ shape: 'rect', name: 'lava', ...b }));
+  const lookup = (list: Hazard[]) => {
+    if (list.length === 0) return null;
+    const index = buildSolidIndex(list, width, height);
+    if (cuts.length > 0) index.cuts = cuts;
+    return index;
+  };
   const hazardIndex = lookup(hazards);
   const zones: MapLayout['zones'] = {};
   for (const kind of ['lava', 'bramble', 'ice'] as const) {
@@ -52,6 +61,7 @@ export function buildLayout(def: MapDef, seed: number): MapLayout {
     if (index) zones[kind] = index;
   }
   const harmIndex = lookup(hazards.filter((h) => h.name !== 'ice'));
+  const ground = (def.ground ?? []).map((g) => ({ ...g }));
   const marks = cellMarks(def);
   const bounds = { minX: wall, minY: wall, maxX: width - wall, maxY: height - wall };
   return {
@@ -71,8 +81,11 @@ export function buildLayout(def: MapDef, seed: number): MapLayout {
     hazardIndex,
     zones,
     harmIndex,
+    bridges,
     vents: def.vents.map(([x, y]) => ({ x, y })),
     clearance: clearanceGrid(index, width, height),
+    ground,
+    props: (def.props ?? []).map((p) => ({ ...p })),
   };
 }
 
@@ -108,8 +121,8 @@ function breakableSlots(def: MapDef, index: SolidIndex, hazards: SolidIndex | nu
   return slots;
 }
 
-function rectSolid(x0: number, y0: number, x1: number, y1: number): Solid {
-  return { shape: 'rect', name: 'wall', x0, y0, x1, y1 };
+function rectSolid(x0: number, y0: number, x1: number, y1: number, name: 'wall' | 'ruin' = 'wall'): Solid {
+  return { shape: 'rect', name, x0, y0, x1, y1 };
 }
 
 /** FNV-1a, so each map mixes its own variation out of the run seed. */

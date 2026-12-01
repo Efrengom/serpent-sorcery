@@ -1,11 +1,53 @@
 import { ARENA, TERRAIN } from './config';
+import { hash2 } from './hash';
 import type { AnyShape, SolidIndex } from './maps/types';
 
 /**
  * Terrain queries: distances to solids, pushing bodies out of them, bounces and ray casts.
  * Every solid has an exact signed distance (negative inside), so one set of functions handles
  * circles, rectangles and capsules alike.
+ *
+ * A shape can be `rough` (hazard ground is): its edge wanders in and out by up to that much,
+ * following one smooth noise laid over the whole world, so overlapping shapes still merge
+ * cleanly. The wander is part of the distance, so play, the bots, the validator and the art all
+ * see the same edge. An index can also have `cuts`: shapes taken out of it (bridge decks out of
+ * the lava).
  */
+
+/** One octave of smooth value noise over world units, in [-1, 1]. */
+function octave(x: number, y: number, cell: number, salt: number): number {
+  const gx = x / cell;
+  const gy = y / cell;
+  const ix = Math.floor(gx);
+  const iy = Math.floor(gy);
+  let fx = gx - ix;
+  let fy = gy - iy;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, salt);
+  const b = hash2(ix + 1, iy, salt);
+  const c = hash2(ix, iy + 1, salt);
+  const d = hash2(ix + 1, iy + 1, salt);
+  return (a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy) * 2 - 1;
+}
+
+let noiseX = NaN;
+let noiseY = NaN;
+let noiseV = 0;
+
+/**
+ * How far a rough edge wanders at (x, y), in [-1, 1] of its roughness: broad lobes about 260
+ * units across with smaller wiggles on them. It changes slowly enough (with roughness up to about
+ * 50) that a rough distance still never grows faster than a true one, so stepping by it is safe.
+ */
+export function edgeNoise(x: number, y: number): number {
+  // Every shape near a point asks for the same value: keep the last one.
+  if (x === noiseX && y === noiseY) return noiseV;
+  noiseX = x;
+  noiseY = y;
+  noiseV = Math.max(-1, Math.min(1, (octave(x, y, 260, 7717) * 0.7 + octave(x, y, 90, 7718) * 0.3) * 1.5));
+  return noiseV;
+}
 
 export interface Contact {
   /** Signed distance from the point to the solid's surface (negative inside). */
@@ -72,23 +114,25 @@ export function solidDistance(s: AnyShape, x: number, y: number, out: Contact = 
       out.ny = m === l || m === r ? 0 : m === t ? -1 : 1;
     }
   }
+  if (s.rough) d -= s.rough * edgeNoise(x, y);
   out.d = d;
   out.solid = s;
   return d;
 }
 
-/** The axis-aligned box around a solid. */
+/** The axis-aligned box around a solid (a rough one's as far as its edge can wander). */
 export function solidBounds(s: AnyShape): { x0: number; y0: number; x1: number; y1: number } {
-  if (s.shape === 'circle') return { x0: s.x - s.r, y0: s.y - s.r, x1: s.x + s.r, y1: s.y + s.r };
+  const e = s.rough ?? 0;
+  if (s.shape === 'circle') return { x0: s.x - s.r - e, y0: s.y - s.r - e, x1: s.x + s.r + e, y1: s.y + s.r + e };
   if (s.shape === 'capsule') {
     return {
-      x0: Math.min(s.ax, s.bx) - s.r,
-      y0: Math.min(s.ay, s.by) - s.r,
-      x1: Math.max(s.ax, s.bx) + s.r,
-      y1: Math.max(s.ay, s.by) + s.r,
+      x0: Math.min(s.ax, s.bx) - s.r - e,
+      y0: Math.min(s.ay, s.by) - s.r - e,
+      x1: Math.max(s.ax, s.bx) + s.r + e,
+      y1: Math.max(s.ay, s.by) + s.r + e,
     };
   }
-  return { x0: s.x0, y0: s.y0, x1: s.x1, y1: s.y1 };
+  return { x0: s.x0 - e, y0: s.y0 - e, x1: s.x1 + e, y1: s.y1 + e };
 }
 
 /**
@@ -101,13 +145,19 @@ export function buildSolidIndex(solids: AnyShape[], width: number, height: numbe
   const cols = Math.ceil(width / cell);
   const rows = Math.ceil(height / cell);
   const cells: number[][] = Array.from({ length: cols * rows }, () => []);
+  // A cell lists a shape only if some point of it can come within the margin: its middle within
+  // the margin plus half the cell's diagonal (and twice any roughness, which can go either way).
+  const halfDiagonal = (cell * Math.SQRT2) / 2;
   solids.forEach((s, i) => {
     const b = solidBounds(s);
     const c0 = Math.max(0, Math.floor((b.x0 - margin) / cell));
     const c1 = Math.min(cols - 1, Math.floor((b.x1 + margin) / cell));
     const r0 = Math.max(0, Math.floor((b.y0 - margin) / cell));
     const r1 = Math.min(rows - 1, Math.floor((b.y1 + margin) / cell));
-    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) cells[r * cols + c].push(i);
+    const reach = margin + halfDiagonal + 2 * (s.rough ?? 0) + 1;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) if (solidDistance(s, (c + 0.5) * cell, (r + 0.5) * cell, probe) <= reach) cells[r * cols + c].push(i);
+    }
   });
   return { cell, cols, rows, cells, margin, solids };
 }
@@ -119,10 +169,12 @@ function cellAt(index: SolidIndex, x: number, y: number): number[] {
 }
 
 const probe: Contact = { d: 0, nx: 0, ny: -1, solid: null };
+const cutProbe: Contact = { d: 0, nx: 0, ny: -1, solid: null };
 
 /**
  * The nearest solid to (x, y). Distances are exact up to the index margin; with nothing that
- * close, `d` is the margin and `solid` is null.
+ * close, `d` is the margin and `solid` is null. Inside one of the index's cuts the point is out
+ * of everything: `d` is how far it is inside the cut (the nearest solid is kept, for its kind).
  */
 export function nearestSolid(index: SolidIndex, x: number, y: number, out: Contact = { d: 0, nx: 0, ny: -1, solid: null }): Contact {
   out.d = index.margin;
@@ -138,14 +190,39 @@ export function nearestSolid(index: SolidIndex, x: number, y: number, out: Conta
       out.solid = probe.solid;
     }
   }
+  if (index.cuts) {
+    for (const c of index.cuts) {
+      if (farFromCut(c, x, y, out.d)) continue;
+      const d = -solidDistance(c, x, y, cutProbe);
+      if (d > out.d) {
+        out.d = d;
+        out.nx = -cutProbe.nx;
+        out.ny = -cutProbe.ny;
+      }
+    }
+  }
   return out;
 }
 
-/** Distance from (x, y) to the nearest solid, capped at the index margin. */
-export function clearanceAt(index: SolidIndex, x: number, y: number): number {
+/**
+ * Distance from (x, y) to the nearest solid, capped at the index margin. `cut` false ignores the
+ * index's cuts (lava's live art runs on under a bridge).
+ */
+export function clearanceAt(index: SolidIndex, x: number, y: number, cut = true): number {
   let best = index.margin;
   for (const i of cellAt(index, x, y)) best = Math.min(best, solidDistance(index.solids[i], x, y, probe));
+  if (cut && index.cuts) for (const c of index.cuts) if (!farFromCut(c, x, y, best)) best = Math.max(best, -solidDistance(c, x, y, cutProbe));
   return best;
+}
+
+/**
+ * Whether a cut can't change a distance `d` at (x, y): the point is farther outside the cut's box
+ * than `d` is deep (a cut only matters inside it, or where it's nearer than the shapes' far side).
+ */
+function farFromCut(c: AnyShape, x: number, y: number, d: number): boolean {
+  if (c.shape !== 'rect') return false;
+  const out = Math.max(c.x0 - x, x - c.x1, c.y0 - y, y - c.y1);
+  return out > 0 && out >= -d;
 }
 
 const hit: Contact = { d: 0, nx: 0, ny: -1, solid: null };

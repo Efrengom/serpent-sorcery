@@ -5,7 +5,15 @@ import type { PlayArea } from '../snake';
 /** What a solid is: it picks the solid's look and names it in the death recap ("a broken pillar"). */
 export type SolidName =
   | 'wall'
+  /** A wall half fallen: as solid as any, but lower, its top crumbled ("x" in a map's grid). */
+  | 'ruin'
   | 'pillar'
+  | 'obelisk'
+  | 'fountain'
+  | 'rubble'
+  | 'furnace'
+  /** The lip of rock the Lava Falls pour over. */
+  | 'falls'
   | 'column'
   | 'statue'
   | 'colossus'
@@ -18,10 +26,12 @@ export type SolidName =
   | 'root'
   | 'cap'
   | 'icePillar'
-  | 'sarcophagus';
+  | 'sarcophagus'
+  /** The glacier pushing in at the Catacombs' Breach. */
+  | 'glacier';
 
 /** What a map's walls are, for the death recap ("the catacomb walls"); they all look like the map's stonework. */
-export type WallName = 'wall' | 'cliff' | 'roots' | 'crypt';
+export type WallName = 'wall' | 'cliff' | 'shrubs' | 'crypt';
 
 /** Ground you can pass through, at a cost: lava and brambles sting, ice widens your turns. */
 export type HazardKind = 'lava' | 'bramble' | 'ice';
@@ -32,15 +42,51 @@ export type VentLook = 'vent' | 'spores' | 'icicle';
 /**
  * Something the serpent bounces off (and is hurt by). Three shapes cover pillars, walls and
  * toppled columns while keeping collision cheap: every one has an exact distance function.
+ * `rough` makes the edge wander in and out by up to that much (world units), the same for play
+ * and art: hazard ground uses it so pools and rivers don't read as drawn circles and lines.
  */
 export type Shape<N extends string> =
-  | { shape: 'circle'; name: N; x: number; y: number; r: number }
-  | { shape: 'rect'; name: N; x0: number; y0: number; x1: number; y1: number }
-  | { shape: 'capsule'; name: N; ax: number; ay: number; bx: number; by: number; r: number };
+  | { shape: 'circle'; name: N; x: number; y: number; r: number; rough?: number }
+  | { shape: 'rect'; name: N; x0: number; y0: number; x1: number; y1: number; rough?: number }
+  | { shape: 'capsule'; name: N; ax: number; ay: number; bx: number; by: number; r: number; rough?: number };
 export type Solid = Shape<SolidName>;
 /** A hazard zone on the floor, in the same three shapes. */
 export type Hazard = Shape<HazardKind>;
-export type AnyShape = Solid | Hazard;
+
+/**
+ * Floor of another kind laid over a map's own, in the same three shapes: art only, with no effect
+ * on play. Later patches in a map's list lie over earlier ones.
+ */
+export type GroundKind =
+  | 'mosaic'
+  | 'worn'
+  | 'cracked'
+  | 'moss'
+  | 'water'
+  | 'silt'
+  | 'steps'
+  | 'ash'
+  | 'cinder'
+  | 'basalt'
+  | 'snow'
+  | 'bones'
+  | 'graves'
+  | 'carpet'
+  | 'rings'
+  | 'mycelium'
+  | 'glowpool';
+export type GroundPatch = Shape<GroundKind>;
+export type AnyShape = Solid | Hazard | GroundPatch;
+
+/** Something lying on the floor that nothing collides with: painted in, art only. */
+export type PropKind = 'blocks' | 'shards' | 'archStones' | 'skulls' | 'bones' | 'iceChunks' | 'shrooms' | 'puffballs';
+export interface Prop {
+  kind: PropKind;
+  x: number;
+  y: number;
+  /** Turned this far (radians), for the props that have a way round. */
+  a?: number;
+}
 
 export interface Rect {
   x0: number;
@@ -52,8 +98,10 @@ export interface Rect {
 export type LandmarkKind =
   | 'plaza'
   | 'colonnade'
+  | 'steps'
   | 'hall'
   | 'colossus'
+  | 'garden'
   | 'gate'
   | 'caldera'
   | 'falls'
@@ -67,7 +115,11 @@ export type LandmarkKind =
   | 'bellcourt'
   | 'ossuary'
   | 'kings'
-  | 'lake';
+  | 'lake'
+  | 'lavaLake'
+  | 'galleries'
+  | 'breach'
+  | 'pool';
 
 export interface Landmark {
   name: string;
@@ -113,6 +165,7 @@ export interface MapDef {
   /**
    * The structure, one character per cell:
    * - `#` wall
+   * - `x` ruined wall (as solid, drawn lower and crumbled)
    * - `.` floor
    * - `b` boss clearing floor (each connected patch becomes one clearing)
    * - `S` the start (the serpent starts at the middle of the S cells)
@@ -137,9 +190,18 @@ export interface MapDef {
   wallName: WallName;
   /** Hazard zones placed on top of the grid's hazard cells ("~" lava, "%" brambles, "=" ice). */
   hazards: Hazard[];
+  /**
+   * Stone bridges: decks laid across lava, lengthwise along their longer side. The deck is dry
+   * ground (cut out of the lava underneath, which runs on unbroken), drawn raised on arches.
+   */
+  bridges?: Rect[];
   /** Vents, and the burst they make. */
   vents: [number, number][];
   vent: VentLook;
+  /** Patches of other floor (art only), later ones over earlier ones. */
+  ground?: GroundPatch[];
+  /** Things lying about that nothing collides with (art only). */
+  props?: Prop[];
 }
 
 /** A map built for one run: the definition plus everything the game looks up at play time. */
@@ -165,9 +227,14 @@ export interface MapLayout {
   /** The same, one lookup per kind (absent when the map has none), and just the ones that sting (lava and brambles). */
   zones: Partial<Record<HazardKind, SolidIndex>>;
   harmIndex: SolidIndex | null;
+  /** The bridges' decks (cut out of every hazard lookup above). */
+  bridges: Rect[];
   vents: Vec[];
   /** Distance to the nearest solid, sampled at the middle of every navigation cell. */
   clearance: ClearanceGrid;
+  /** The map's ground patches (art only), and its props. */
+  ground: GroundPatch[];
+  props: Prop[];
 }
 
 export interface SolidIndex {
@@ -179,6 +246,8 @@ export interface SolidIndex {
   margin: number;
   /** The shapes indexed: a map's solids, or its hazards. */
   solids: AnyShape[];
+  /** Shapes taken out of the indexed ones: inside a cut, a point is clear of them all. */
+  cuts?: AnyShape[];
 }
 
 export interface ClearanceGrid {

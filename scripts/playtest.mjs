@@ -32,40 +32,33 @@ fs.mkdirSync(OUT, { recursive: true });
 const AUTOPILOT_SECONDS = Number(process.env.AUTOPILOT_SECONDS ?? 150);
 const SAVE_KEY = 'serpent-sorcery-save-v1';
 
-/**
- * Where to look on each map after the first: a spot by each landmark ([name, x, y, heading]),
- * and a lane open end to end ([y, from x, to x]) to race the view along for frame times.
- */
-const DEEP_TOURS = {
-  hollows: {
-    tour: [
-      ['glowring', 3800, 2000, -Math.PI / 2],
-      ['grotto', 3800, 1050, -Math.PI / 2],
-      ['heartroot', 5250, 2100, 0],
-      ['fallen', 2150, 1700, 0],
-      ['thicket', 3800, 3350, -Math.PI / 2],
-    ],
-    lane: [1100, 200, 7400],
-  },
-  catacombs: {
-    tour: [
-      ['bellcourt', 4000, 2000, -Math.PI / 2],
-      ['ossuary', 4000, 1000, -Math.PI / 2],
-      ['kings', 4000, 3300, 0],
-      ['lake', 6000, 2200, 0],
-    ],
-    lane: [4260, 200, 7800],
-  },
-  ember: {
-    tour: [
-      ['caldera', 1600, 2000, -Math.PI / 2],
-      ['falls', 3600, 1150, -Math.PI / 2],
-      ['forge', 5000, 1400, 0],
-      ['spires', 5000, 2666, 0],
-    ],
-    lane: [2666, 200, 7000],
-  },
+/** For each map after the first, a lane open end to end ([y, from x, to x]) to race the view along for frame times. */
+const DEEP_LANES = {
+  hollows: [2550, 850, 6600],
+  catacombs: [2200, 300, 7800],
+  ember: [2666, 200, 7000],
 };
+
+/**
+ * In the page: open ground beside each of the map's landmarks, facing it ([kind, x, y, heading]):
+ * the nearest spot, ringing out from the landmark itself, well clear of stone and hazards.
+ */
+async function landmarkSpots() {
+  const { clearanceAt } = await import('/src/game/terrain.ts');
+  const w = window.__serpent.debug().world;
+  const open = (x, y) => clearanceAt(w.map.index, x, y) > 140 && (!w.map.hazardIndex || clearanceAt(w.map.hazardIndex, x, y) > 60);
+  return w.map.landmarks.map((l) => {
+    for (const r of [0, 160, 260, 360, 480, 600]) {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + Math.PI / 2;
+        const x = l.x + Math.cos(a) * r;
+        const y = l.y + Math.sin(a) * r;
+        if (open(x, y)) return [l.kind, Math.round(x), Math.round(y), r ? +Math.atan2(l.y - y, l.x - x).toFixed(2) : -Math.PI / 2];
+      }
+    }
+    return [l.kind, l.x, l.y, 0];
+  });
+}
 
 function findBrowser() {
   const local = process.env.LOCALAPPDATA ?? '';
@@ -145,6 +138,7 @@ const state = () =>
       ahead: { d: ahead.d, nx: ahead.nx, ny: ahead.ny },
       cam: { x: cam.x, y: cam.y, w: cam.viewW, h: cam.viewH },
       start: w.map.start,
+      home: w.map.landmarks.find((l) => l.kind === 'plaza') ?? w.map.start,
       fresh: w.portals.filter((p) => p.kind !== 'boss' && p.t < 0.12).map((p) => ({ x: p.x, y: p.y, seen: Math.abs(p.x - cam.x) <= cam.viewW / 2 && Math.abs(p.y - cam.y) <= cam.viewH / 2 })),
       phase: g.getPhase(),
       t: w.time,
@@ -1006,10 +1000,15 @@ try {
     await page.evaluate(() => window.__serpent.setOptions({ ...window.__serpent.options, steadyCamera: false }));
     check('Steady camera keeps the serpent in the middle of the view', steady.off < 3.5, { headFromMiddlePx: +steady.off.toFixed(1) });
 
-    // Steer straight up into the colonnade's middle pillar with a real key.
-    const pillar = await page.evaluate(() => {
+    // Steer straight up into a pillar of the Rune Plaza's ring, from open ground below it, with a real key.
+    const pillar = await page.evaluate(async () => {
+      const { clearanceAt, clearPath } = await import('/src/game/terrain.ts');
       const w = window.__serpent.debug().world;
-      const p = w.map.solids.find((s) => s.name === 'pillar' && s.shape === 'circle' && Math.abs(s.x - 3200) < 40 && Math.abs(s.y - 780) < 40);
+      const plaza = w.map.landmarks.find((l) => l.kind === 'plaza');
+      const p = w.map.solids
+        .filter((s) => s.name === 'pillar' && s.shape === 'circle')
+        .sort((a, b) => Math.hypot(a.x - plaza.x, a.y - plaza.y) - Math.hypot(b.x - plaza.x, b.y - plaza.y))
+        .find((s) => clearanceAt(w.map.index, s.x, s.y + s.r + 165) > 60 && clearPath(w.map.index, s.x, s.y + s.r + 165, s.x, s.y + s.r + 25, 16));
       // No urn on the way whose heart could heal the bump.
       w.breakables = w.breakables.filter((b) => Math.hypot(b.x - p.x, b.y - p.y) > 500);
       w.pickups.length = 0;
@@ -1027,10 +1026,11 @@ try {
     });
     check('steering into a pillar bounces the serpent back and costs 8 health, recorded as the pillar', pillar.hp - bonk.hp === 8 && bonk.taken === 8 && Math.sin(bonk.heading) > 0.5, { ...bonk, before: pillar.hp });
 
-    // Between the colonnade's rows, half a minute before the boss: its clearing is marked, off-screen.
+    // On the Temple Steps, half a minute before the boss: its clearing is marked, off-screen.
     await page.evaluate(() => {
       const w = window.__serpent.debug().world;
-      w.snake.reset(3000, 590, 0);
+      const steps = w.map.landmarks.find((l) => l.kind === 'steps');
+      w.snake.reset(steps.x - 200, steps.y + 90, 0);
       w.invuln = 1e9;
       w.time = w.nextBossTime - 29;
     });
@@ -1105,13 +1105,7 @@ try {
     });
 
     // Each landmark, and the slowest frames while the view races across the map.
-    const landmarks = [
-      ['plaza', 3200, 2100, -Math.PI / 2],
-      ['colonnade', 2600, 590, 0],
-      ['hall', 700, 1900, 0],
-      ['colossus', 5150, 2470, -0.4],
-      ['gate', 3200, 3350, -Math.PI / 2],
-    ];
+    const landmarks = await page.evaluate(landmarkSpots);
     for (const [id, x, y, h] of landmarks) {
       await page.evaluate(
         ([x, y, h]) => {
@@ -1128,7 +1122,8 @@ try {
     const frameTimes = await page.evaluate(async () => {
       const w = window.__serpent.debug().world;
       w.invuln = 1e9;
-      w.snake.reset(200, 960, 0);
+      // Between the north courts' walls and the hall, past the houses and the colossus's arm: open end to end.
+      w.snake.reset(200, 1200, 0);
       const times = [];
       let last = performance.now();
       await new Promise((done) => {
@@ -1137,7 +1132,7 @@ try {
           last = t;
           // About three times the serpent's own speed, along a lane that is open end to end.
           w.snake.x += 7;
-          w.snake.y = 960;
+          w.snake.y = 1200;
           w.snake.heading = 0;
           if (w.snake.x < 6100 && times.length < 1200) requestAnimationFrame(tick);
           else done();
@@ -1159,10 +1154,11 @@ try {
         const { MAP_ORDER } = await import('/src/game/maps/index.ts');
         return MAP_ORDER.slice(1);
       })
-    ).map((id) => ({ id, tour: DEEP_TOURS[id]?.tour ?? [], lane: DEEP_TOURS[id]?.lane ?? null }));
+    ).map((id) => ({ id, tour: [], lane: DEEP_LANES[id] ?? null }));
     const deepTimes = {};
     const deepThemes = {};
-    for (const { id, tour, lane } of tours) {
+    for (const t of tours) {
+      const { id, lane } = t;
       await page.evaluate(async (id) => {
         const { enterNextMap } = await import('/src/game/descent.ts');
         const w = window.__serpent.debug().world;
@@ -1174,7 +1170,8 @@ try {
       }, id);
       await sleep(900);
       deepThemes[id] = (await audioState()).theme;
-      for (const [spot, x, y, h] of tour) {
+      t.tour = await page.evaluate(landmarkSpots);
+      for (const [spot, x, y, h] of t.tour) {
         await page.evaluate(([x, y, h]) => window.__serpent.debug().world.snake.reset(x, y, h), [x, y, h]);
         await sleep(450);
         await page.screenshot({ path: path.join(OUT, `24-${id}-${spot}.png`) });
@@ -1198,7 +1195,8 @@ try {
           const w = window.__serpent.debug().world;
           w.invuln = 0;
           const hp = w.hp;
-          w.snake.reset(1000, 2300, Math.PI / 2);
+          // (In the middle of the Bramble Thicket's west clump.)
+          w.snake.reset(3150, 3350, Math.PI / 2);
           await new Promise((r) => setTimeout(r, 250));
           const out = { lost: Math.round(hp - w.hp), taken: w.recap.taken['wall:bramble'] ?? 0 };
           w.invuln = 1e9;
@@ -1266,27 +1264,43 @@ try {
     }, urn);
     check('running into an urn smashes it and drops experience crystals', smashed.smashed === urn.smashed + 1 && smashed.xp >= 2 && smashed.xp <= 3, smashed);
 
-    // Break the reliquary at the plaza's west way in with real Bolt strokes.
-    const rel = await page.evaluate(() => {
+    // Break the reliquary nearest the Rune Plaza with real Bolt strokes, from open ground with a clear shot at it.
+    const rel = await page.evaluate(async () => {
+      const { clearanceAt, clearPath } = await import('/src/game/terrain.ts');
       const w = window.__serpent.debug().world;
-      const r = w.breakables.find((b) => b.size === 'large' && Math.abs(b.x - 2300) < 5 && Math.abs(b.y - 1800) < 5);
-      w.snake.reset(2620, 2000, -Math.PI / 2);
-      return r ? { id: r.id, hp: r.hp } : null;
+      const plaza = w.map.landmarks.find((l) => l.kind === 'plaza');
+      const near = (b) => Math.hypot(b.x - plaza.x, b.y - plaza.y);
+      for (const r of w.breakables.filter((b) => b.size === 'large').sort((a, b) => near(a) - near(b))) {
+        for (const [dx, dy] of [
+          [320, 200],
+          [-320, 200],
+          [320, -200],
+          [-320, -200],
+        ]) {
+          const x = r.x + dx;
+          const y = r.y + dy;
+          if (clearanceAt(w.map.index, x, y) > 90 && clearanceAt(w.map.index, x, y - 50) > 90 && clearPath(w.map.index, x, y, r.x, r.y, 12)) {
+            w.snake.reset(x, y, -Math.PI / 2);
+            return { id: r.id, hp: r.hp, spot: { x, y: y - 50 } };
+          }
+        }
+      }
+      return null;
     });
     await sleep(250);
     await page.screenshot({ path: path.join(OUT, '22-reliquary.png') });
     let broken = false;
     let strokes = 0;
     for (let i = 0; i < 8 && !broken; i++) {
-      const aim = await page.evaluate((id) => {
+      const aim = await page.evaluate((rel) => {
         const g = window.__serpent;
         const w = g.debug().world;
         w.cooldowns.bolt = 0;
         // Stay beside it (the serpent never stops moving), so it stays on screen.
-        w.snake.reset(2620, 1950, -Math.PI / 2);
-        const r = w.breakables.find((b) => b.id === id);
+        if (rel) w.snake.reset(rel.spot.x, rel.spot.y, -Math.PI / 2);
+        const r = rel && w.breakables.find((b) => b.id === rel.id);
         return r ? g.renderer.worldToScreen(r) : null;
-      }, rel?.id);
+      }, rel);
       if (!aim) {
         broken = true;
         break;
@@ -1444,7 +1458,7 @@ try {
     if (s.enemies.length > 0) log.nearShare.push(nearby / s.enemies.length);
     let vx = 0;
     let vy = 0;
-    const home = { x: 3200, y: 1800 };
+    const home = s.home;
     const cx = home.x - s.x;
     const cy = home.y - s.y;
     const cd0 = Math.hypot(cx, cy) || 1;

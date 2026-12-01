@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampCamera } from '../camera';
+import { clampCamera, inView } from '../camera';
 import { damageEnemy, hurtPlayer, killEnemy } from '../combat';
 import { DESCENT, DIRECTOR, ENEMIES, HAZARDS, METEORS } from '../config';
 import { beginDescent, enterNextMap, leaveForNextMap, updateDescent } from '../descent';
@@ -24,6 +24,20 @@ function placeSerpent(w: World, x: number, y: number, heading = 0): void {
   w.camera.y = y;
   clampCamera(w.camera, w.map.width, w.map.height);
   refreshFlowField(w.flow, x, y);
+}
+
+/** A spot deep in the map's first river of lava (or its first pool). */
+function inLava(w: World): { x: number; y: number } {
+  const flows = w.map.hazards.filter((h) => h.name === 'lava');
+  const h = flows.find((z) => z.shape === 'capsule') ?? flows[0];
+  if (h.shape === 'capsule') return { x: (h.ax + h.bx) / 2, y: (h.ay + h.by) / 2 };
+  if (h.shape === 'circle') return { x: h.x, y: h.y };
+  return { x: (h.x0 + h.x1) / 2, y: (h.y0 + h.y1) / 2 };
+}
+
+/** Where a landmark of this kind stands on the world's map. */
+function landmark(w: World, kind: string): { x: number; y: number } {
+  return w.map.landmarks.find((l) => l.kind === kind)!;
 }
 
 function foe(w: World, kind: Enemy['kind'], x: number, y: number): Enemy {
@@ -107,12 +121,13 @@ describe('descending after the boss', () => {
   it('never opens the way down in lava', () => {
     const w = newWorld(EMBER_DEPTH);
     expect(w.map.def.id).toBe('ember');
-    expect(hazardAt(w, 3600, 2000)).toBe('lava');
-    beginDescent(w, 3600, 2000);
+    const lava = inLava(w);
+    expect(hazardAt(w, lava.x, lava.y)).toBe('lava');
+    beginDescent(w, lava.x, lava.y);
     const d = w.descent!;
     expect(clearanceAt(w.map.hazardIndex!, d.x, d.y)).toBeGreaterThanOrEqual(DESCENT.radius);
     expect(clearanceAt(w.map.index, d.x, d.y)).toBeGreaterThanOrEqual(60);
-    expect(Math.hypot(d.x - 3600, d.y - 2000)).toBeLessThan(400);
+    expect(Math.hypot(d.x - lava.x, d.y - lava.y)).toBeLessThan(400);
   });
 
   it('goes through the maps in order, then round again, deeper', () => {
@@ -160,7 +175,8 @@ describe('each map’s foes', () => {
 describe('lava, fire and vents', () => {
   it('lava stings through Stoneskin and the Ward; a vent’s blast is blocked by Stoneskin', () => {
     const w = newWorld(EMBER_DEPTH);
-    placeSerpent(w, 3600, 2000);
+    const lava = inLava(w);
+    placeSerpent(w, lava.x, lava.y);
     w.vents.length = 0;
     w.invuln = 0;
     w.buffs.stoneskin = 20;
@@ -170,9 +186,10 @@ describe('lava, fire and vents', () => {
     expect(w.buffs.stoneskin).toBe(20);
     expect(describeHurt(Object.keys(w.recap.taken)[0])).toBe('lava');
 
-    placeSerpent(w, 2600, 1200);
+    const dry = landmark(w, 'caldera');
+    placeSerpent(w, dry.x, dry.y);
     w.invuln = 0;
-    spawnBlast(w, { x: 2600, y: 1200, r: 80, delay: 0.5, damage: 14, hitsFoes: true, source: { kind: 'hazard', attack: 'vent' }, after: null, look: 'vent', from: null });
+    spawnBlast(w, { x: dry.x, y: dry.y, r: 80, delay: 0.5, damage: 14, hitsFoes: true, source: { kind: 'hazard', attack: 'vent' }, after: null, look: 'vent', from: null });
     for (let i = 0; i < 0.6 / DT; i++) updateHazards(w, DT);
     expect(w.hp).toBe(hp - HAZARDS.lava.damage);
     expect(w.buffs.stoneskin).toBe(0);
@@ -181,14 +198,17 @@ describe('lava, fire and vents', () => {
   it('vents only erupt near the view, with a circle marked a second ahead', () => {
     const w = newWorld(EMBER_DEPTH);
     placeSerpent(w, 600, 600);
-    const far = w.vents.filter((v) => Math.hypot(v.x - 600, v.y - 600) > 1600);
+    // Beyond a view's reach of the camera (with room to spare), a vent's clock waits.
+    const reach = HAZARDS.vent.activeViews * Math.max(w.camera.viewW, w.camera.viewH) * 0.5 + 100;
+    const far = w.vents.filter((v) => !inView(w.camera, v.x, v.y, reach));
+    expect(far.length).toBeGreaterThan(3);
     const next = far.map((v) => v.next);
     for (let i = 0; i < 10 / DT; i++) {
       w.time += DT;
       updateHazards(w, DT);
     }
     far.forEach((v, i) => expect(v.next).toBeGreaterThan(next[i] + 9));
-    expect(w.blasts.every((b) => Math.hypot(b.x - 600, b.y - 600) < 1600)).toBe(true);
+    expect(w.blasts.every((b) => inView(w.camera, b.x, b.y, reach))).toBe(true);
 
     const v = w.vents[0];
     placeSerpent(w, v.x + 200, v.y);
@@ -201,8 +221,9 @@ describe('lava, fire and vents', () => {
 
   it('burns foes that aren’t at home in it; Ember foes walk through lava unharmed', () => {
     const w = newWorld(EMBER_DEPTH);
-    const chaser = foe(w, 'chaser', 3600, 2000);
-    const brute = foe(w, 'magmaBrute', 3600, 1900);
+    const lava = inLava(w);
+    const chaser = foe(w, 'chaser', lava.x, lava.y);
+    const brute = foe(w, 'magmaBrute', lava.x + 40, lava.y);
     const hp = [chaser.hp, brute.hp];
     for (let i = 0; i < 2 / DT; i++) {
       burnFoe(w, chaser, DT);
@@ -215,18 +236,26 @@ describe('lava, fire and vents', () => {
 });
 
 describe('the Ember Depths’ foes', () => {
-  /** An open spot in the Caldera, with the serpent at its middle. */
-  function arena(): World {
+  /** The Caldera, open ground with the serpent a little east of its middle; `at` gives spots in it relative to the serpent. */
+  function arena(): World & { at: (dx: number, dy: number) => { x: number; y: number } } {
     const w = newWorld(EMBER_DEPTH);
-    placeSerpent(w, 1600, 2000);
+    const c = landmark(w, 'caldera');
+    const x = c.x + 100;
+    const y = c.y;
+    placeSerpent(w, x, y);
     w.spawnAcc = -1e9;
     w.vents.length = 0;
-    return w;
+    return Object.assign(w, { at: (dx: number, dy: number) => ({ x: x + dx, y: y + dy }) });
   }
+
+  const foeAt = (w: ReturnType<typeof arena>, kind: Enemy['kind'], dx: number, dy: number) => {
+    const p = w.at(dx, dy);
+    return foe(w, kind, p.x, p.y);
+  };
 
   it('a Pyromancer marks where its fireball lands, which leaves burning ground', () => {
     const w = arena();
-    const p = foe(w, 'pyromancer', 1600, 1700);
+    const p = foeAt(w, 'pyromancer', 0, -300);
     p.attackTimer = 0;
     for (let i = 0; i < 2 / DT && w.blasts.length === 0; i++) tick(w);
     const b = w.blasts[0];
@@ -239,7 +268,7 @@ describe('the Ember Depths’ foes', () => {
 
   it('a Magma Brute’s charge leaves a trail of lava', () => {
     const w = arena();
-    const b = foe(w, 'magmaBrute', 1300, 2000);
+    const b = foeAt(w, 'magmaBrute', -300, 0);
     Object.assign(b, { state: 'attack', stateTime: 0, aim: Math.PI / 2 });
     for (let i = 0; i < ENEMIES.magmaBrute.chargeTime / DT; i++) tick(w);
     expect(w.groundFx.filter((g) => g.kind === 'lava').length).toBeGreaterThan(3);
@@ -247,7 +276,7 @@ describe('the Ember Depths’ foes', () => {
 
   it('a Cinder Imp crouches for a moment before it leaps', () => {
     const w = arena();
-    const imp = foe(w, 'imp', 1600, 2140);
+    const imp = foeAt(w, 'imp', 0, 140);
     imp.attackTimer = 0;
     let windupAt = -1;
     let leapAt = -1;
@@ -262,13 +291,16 @@ describe('the Ember Depths’ foes', () => {
 
   it('a Salamander’s flame reaches down its cone, and stone stops it', () => {
     const w = arena();
-    const s = foe(w, 'salamander', 1450, 2000);
+    const s = foeAt(w, 'salamander', -150, 0);
     s.heading = 0;
     expect(flameReaches(w, s)).toBe(true);
     s.heading = Math.PI / 2;
     expect(flameReaches(w, s)).toBe(false);
-    // A basalt column of the Caldera's ring, between the two.
-    const col = w.map.solids.find((p) => p.name === 'basalt' && p.shape === 'circle' && Math.abs(p.y - 2306) < 20 && p.x > 2200)!;
+    // A basalt column of the Caldera's ring (its east-south-east one), between the two.
+    const c = landmark(w, 'caldera');
+    const ring = w.map.solids.filter((p) => p.name === 'basalt' && p.shape === 'circle');
+    const near = (p: (typeof ring)[number]) => (p.shape === 'circle' ? Math.hypot(p.x - (c.x + 760), p.y - (c.y + 310)) : Infinity);
+    const col = ring.sort((a, b) => near(a) - near(b))[0];
     expect(col).toBeDefined();
     if (col.shape !== 'circle') return;
     placeSerpent(w, col.x + 80, col.y);
@@ -281,7 +313,7 @@ describe('the Ember Depths’ foes', () => {
 
   it('Pyrecoil rains meteors on marked circles, and is named in the recap', () => {
     const w = arena();
-    const boss = foe(w, 'boss', 1600, 1750);
+    const boss = foeAt(w, 'boss', 0, -250);
     expect(boss.bossId).toBe('pyrecoil');
     boss.attackTimer = 0;
     for (let i = 0; i < 4 / DT && !w.blasts.some((b) => b.look === 'meteor'); i++) tick(w);
@@ -295,7 +327,7 @@ describe('the Ember Depths’ foes', () => {
 
   it('hazards can kill foes, and the recap counts it apart from your spells', () => {
     const w = arena();
-    const c = foe(w, 'chaser', 1600, 1800);
+    const c = foeAt(w, 'chaser', 0, -200);
     damageEnemy(w, c, c.hp + 1, 'hazard', '#f80');
     expect(c.dead).toBe(true);
     expect(w.recap.spells.hazard.kills).toBe(1);

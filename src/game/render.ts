@@ -278,6 +278,8 @@ export class Renderer {
     low.fillRect(cx, cy, this.lowW, this.lowH);
     if (!this.backdrop) this.pixelFloor.draw(low, cx, cy, cx + this.lowW, cy + this.lowH);
     const quiet = this.view.reduceFlashing;
+    // Lava's heat breathes over the melt (stilled with reduced flashing).
+    if (!this.backdrop && !quiet) this.pixelFloor.drawHeat(low, cx, cy, cx + this.lowW, cy + this.lowH, Math.round((0.5 + 0.5 * Math.sin(realTime * 1.8)) * 2));
     drawHazards(low, world, realTime, quiet);
     if (!this.backdrop) drawTorches(low, this.pixelFloor.torches, realTime, world.area);
     if (world.bossClearing >= 0) drawClearingMark(low, world.map.clearings[world.bossClearing], realTime, this.view.reduceFlashing);

@@ -1,8 +1,8 @@
 import { ARCHETYPE, DESCENT, ENEMIES, PIXEL_ART, SNAKE, type BossId } from '../config';
 import { hash2 } from '../hash';
 import { aimLines, attackLane, blastInFlight, blastProgress, flameCone, windup } from '../telegraph';
-import { castRay, clearanceAt, solidBounds } from '../terrain';
-import type { BreakableLook, Hazard, Rect } from '../maps/types';
+import { castRay, clearanceAt, edgeNoise, solidBounds, solidDistance } from '../terrain';
+import type { BreakableLook, Hazard, Rect, Solid } from '../maps/types';
 import { angleDiff, clamp, mulberry32, TAU, type Vec } from '../math';
 import type { ViewOptions } from '../options';
 import type { PlayArea } from '../snake';
@@ -13,6 +13,8 @@ import { SITE_INFO, SITES } from '../sites';
 import type { Blast, BuffId, Enemy, GestureView, GroundFx, PickupKind, World } from '../world';
 import { BUFF_INFO, HEAL_COLOR } from '../breakables';
 import { bayer, blit, createCanvas, gridSprite, inked, type Sprite } from './bake';
+import { BRAMBLE, LAVA } from './floor/palette';
+import { solidHeight } from './floor/stone';
 import { PX } from './palette';
 import {
   boltHead,
@@ -1949,16 +1951,18 @@ export function drawPickups(ctx: CanvasRenderingContext2D, world: World, t: numb
 
 // ---------------------------------------------------------------- hazards and the way down
 
-/** A path round one of the map's hazard shapes, in art pixels. */
-function hazardPath(ctx: CanvasRenderingContext2D, h: Hazard): void {
-  ctx.beginPath();
-  if (h.shape === 'circle') ctx.arc(h.x / P, h.y / P, h.r / P, 0, TAU);
-  else if (h.shape === 'rect') ctx.rect(h.x0 / P, h.y0 / P, (h.x1 - h.x0) / P, (h.y1 - h.y0) / P);
+/** Adds the outline of one of the map's hazard shapes (its smooth edge) to `path`, in art pixels. */
+function hazardOutline(path: Path2D, h: Hazard): void {
+  if (h.shape === 'circle') {
+    path.moveTo((h.x + h.r) / P, h.y / P);
+    path.arc(h.x / P, h.y / P, h.r / P, 0, TAU);
+  } else if (h.shape === 'rect') path.rect(h.x0 / P, h.y0 / P, (h.x1 - h.x0) / P, (h.y1 - h.y0) / P);
   else {
     const a = Math.atan2(h.by - h.ay, h.bx - h.ax);
-    ctx.arc(h.ax / P, h.ay / P, h.r / P, a + Math.PI / 2, a + Math.PI * 1.5);
-    ctx.arc(h.bx / P, h.by / P, h.r / P, a - Math.PI / 2, a + Math.PI / 2);
-    ctx.closePath();
+    path.moveTo((h.ax + Math.cos(a + Math.PI / 2) * h.r) / P, (h.ay + Math.sin(a + Math.PI / 2) * h.r) / P);
+    path.arc(h.ax / P, h.ay / P, h.r / P, a + Math.PI / 2, a + Math.PI * 1.5);
+    path.arc(h.bx / P, h.by / P, h.r / P, a - Math.PI / 2, a + Math.PI / 2);
+    path.closePath();
   }
 }
 
@@ -1969,6 +1973,7 @@ function hazardPath(ctx: CanvasRenderingContext2D, h: Hazard): void {
  */
 export function drawHazards(ctx: CanvasRenderingContext2D, world: World, t: number, quiet: boolean): void {
   if (!world.map.hazardIndex) return;
+  const bridges = world.map.bridges.map((b) => ({ x0: b.x0 / P, y0: b.y0 / P, x1: b.x1 / P, y1: b.y1 / P }));
   world.map.hazards.forEach((h, i) => {
     const b = solidBounds(h);
     const x0 = b.x0 / P;
@@ -1978,24 +1983,151 @@ export function drawHazards(ctx: CanvasRenderingContext2D, world: World, t: numb
     if (!visible((x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) / 2 + 8)) return;
     const zone = world.map.zones[h.name];
     if (!zone) return;
-    if (h.name === 'lava') drawLava(ctx, h, i, zone, x0, y0, x1, y1, t, quiet);
+    if (h.name === 'lava') drawLava(ctx, world.map, h, i, zone, bridges, x0, y0, x1, y1, t, quiet);
     else if (h.name === 'bramble') drawBrambleLife(ctx, zone, x0, y0, x1, y1, t, quiet);
-    else drawIceLife(ctx, h, i, zone, x0, y0, x1, y1, t, quiet);
   });
+  const ice = world.map.zones.ice;
+  if (ice) iceSheets(world.map).forEach((sheet, k) => drawIceLife(ctx, sheet, k, ice, t, quiet));
+  if (world.map.zones.bramble) drawBrambleTendrils(ctx, world.map, t, quiet);
+  for (const s of world.map.solids) if (s.name === 'falls' && s.shape === 'rect') drawFalls(ctx, s, t, quiet);
+}
+
+/** Bright drops running down the Lava Falls' streams, over the rock's face (inside its footprint, as the face is). */
+function drawFalls(ctx: CanvasRenderingContext2D, s: Extract<Solid, { shape: 'rect' }>, t: number, quiet: boolean): void {
+  const x0 = Math.round(s.x0 / P);
+  const x1 = Math.round(s.x1 / P);
+  const bottom = Math.round(s.y1 / P);
+  const h = solidHeight(s);
+  if (!visible((x0 + x1) / 2, bottom - h / 2, (x1 - x0) / 2 + 4)) return;
+  const mid = (x0 + x1) / 2;
+  const half = (x1 - x0) / 2;
+  const drops: number[] = [];
+  const tails: number[] = [];
+  for (let X = x0; X < x1; X++) {
+    // The same streams the face is painted with.
+    if (Math.abs((X + 0.5 - mid) / half) >= 0.62 || hash2(Math.floor(X / 3), 5, 64) >= 0.8) continue;
+    for (let k = 0; k < 2; k++) {
+      const u = Math.floor((t * (quiet ? 8 : 16) + hash2(X, k, 974) * h) % h);
+      drops.push(X, bottom - h + u);
+      if (u > 0) tails.push(X, bottom - h + u - 1);
+    }
+  }
+  pixels(ctx, tails, PX.flame1);
+  pixels(ctx, drops, PX.flame2);
 }
 
 type Zone = NonNullable<World['map']['hazardIndex']>;
 
-/** Lava's live shimmer: a dithered heat that breathes, and bubbles that swell and pop. */
-function drawLava(ctx: CanvasRenderingContext2D, h: Hazard, i: number, zone: Zone, x0: number, y0: number, x1: number, y1: number, t: number, quiet: boolean): void {
-  if (!quiet) {
-    const level = Math.round((0.5 + 0.5 * Math.sin(t * 1.8 + i)) * 2) / 8;
-    if (level > 0) {
-      hazardPath(ctx, h);
-      ctx.fillStyle = ditherPattern(ctx, PX.flame0, level);
-      ctx.fill();
+/** A river of lava: capsules each starting where the last ends, and how far along it each one starts (art pixels). */
+interface LavaRiver {
+  parts: number[];
+  from: number[];
+  length: number;
+}
+
+const riversOf = new WeakMap<World['map'], Map<number, { river: LavaRiver; id: number; part: number }>>();
+
+/** Which river each lava capsule of the map belongs to (worked out once per map): chains of capsules, each starting where the one before ends. */
+function lavaRivers(map: World['map']): Map<number, { river: LavaRiver; id: number; part: number }> {
+  let found = riversOf.get(map);
+  if (found) return found;
+  found = new Map();
+  const caps = map.hazards.flatMap((h, i) => (h.name === 'lava' && h.shape === 'capsule' ? [i] : []));
+  const cap = (i: number) => map.hazards[i] as Extract<Hazard, { shape: 'capsule' }>;
+  const next = (i: number) => caps.find((j) => j !== i && cap(j).ax === cap(i).bx && cap(j).ay === cap(i).by);
+  const heads = caps.filter((j) => !caps.some((i) => next(i) === j));
+  heads.forEach((head, id) => {
+    const river: LavaRiver = { parts: [], from: [], length: 0 };
+    for (let i: number | undefined = head; i !== undefined && !river.parts.includes(i); i = next(i)) {
+      const c = cap(i);
+      found!.set(i, { river, id, part: river.parts.length });
+      river.parts.push(i);
+      river.from.push(river.length);
+      river.length += Math.hypot(c.bx - c.ax, c.by - c.ay) / P;
+    }
+  });
+  riversOf.set(map, found);
+  return found;
+}
+
+/**
+ * Lava's live touches (its breathing heat is drawn with the floor): plates of crust drifting with
+ * the flow, down a whole river from its head (under the bridges) and slowly round a pool, each
+ * ringed with a glowing seam; and bubbles that swell and pop. Reduced flashing slows the drift.
+ */
+function drawLava(
+  ctx: CanvasRenderingContext2D,
+  map: World['map'],
+  h: Hazard,
+  i: number,
+  zone: Zone,
+  bridges: Rect[],
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  t: number,
+  quiet: boolean,
+): void {
+  // Under a bridge, or in the shadow it casts down and to the right (plates would light it up).
+  const underBridge = (X: number, Y: number) => bridges.some((b) => X + 0.5 >= b.x0 && X + 0.5 < b.x1 + 16 && Y + 0.5 >= b.y0 && Y + 0.5 < b.y1 + 22);
+  const dark: number[] = [];
+  const lit: number[] = [];
+  const seam: number[] = [];
+  // A plate of crust w × hh art pixels, its upper-left edge lit, ringed by a glowing seam; never near the shore.
+  const plate = (px: number, py: number, k: number) => {
+    const w = 5 + Math.floor(hash2(k, 0, 975) * 4);
+    const hh = 3 + Math.floor(hash2(k, 1, 975) * 3);
+    // Never near the shore (a bridge doesn't count: plates drift on under it), nor under stone (the falls' lip).
+    if (!visible(px, py, 8) || clearanceAt(zone, px * P, py * P, false) > -(w + 4) * P || clearanceAt(map.index, px * P, py * P) < (w + 2) * P) return;
+    const X0 = Math.round(px - w / 2);
+    const Y0 = Math.round(py - hh / 2);
+    for (let yy = -1; yy <= hh; yy++) {
+      for (let xx = -1; xx <= w; xx++) {
+        const outX = xx < 0 || xx >= w;
+        const outY = yy < 0 || yy >= hh;
+        if (outX && outY) continue;
+        // Its own corners rounded off into the seam.
+        const corner = (xx === 0 || xx === w - 1) && (yy === 0 || yy === hh - 1);
+        if (bridges.length > 0 && underBridge(X0 + xx, Y0 + yy)) continue;
+        (outX || outY || corner ? seam : yy === 0 || xx === 0 ? lit : dark).push(X0 + xx, Y0 + yy);
+      }
+    }
+  };
+  const speed = quiet ? 3 : 6;
+  if (h.shape === 'capsule') {
+    const ax = h.ax / P;
+    const ay = h.ay / P;
+    const len = Math.hypot(h.bx - h.ax, h.by - h.ay) / P || 1;
+    const ux = (h.bx - h.ax) / P / len;
+    const uy = (h.by - h.ay) / P / len;
+    const R = h.r / P;
+    // The plates drift down the whole river this stretch belongs to: each is drawn by the stretch it's on.
+    const at = lavaRivers(map).get(i);
+    const total = at?.river.length ?? len;
+    const from = at ? at.river.from[at.part] : 0;
+    const id = at ? 5000 + at.id : i;
+    const count = Math.max(3, Math.round(total / 16));
+    for (let k = 0; k < count; k++) {
+      const s = (hash2(id, k, 970) * total + t * speed) % total;
+      if (s < from || s >= from + len) continue;
+      const f = (s - from) / len;
+      if (!at && (f < 0.06 || f > 0.94)) continue;
+      const across = (hash2(id, k, 971) - 0.5) * R * 1.3;
+      plate(ax + ux * f * len - uy * across, ay + uy * f * len + ux * across, id * 97 + k);
+    }
+  } else if (h.shape === 'circle') {
+    const R = h.r / P;
+    const count = Math.max(3, Math.round(R / 7));
+    for (let k = 0; k < count; k++) {
+      const rr = Math.sqrt(hash2(i, k, 972)) * R * 0.78;
+      const a = hash2(i, k, 973) * TAU + (t * speed * 0.5) / Math.max(12, rr);
+      plate(h.x / P + Math.cos(a) * rr, h.y / P + Math.sin(a) * rr, i * 97 + k);
     }
   }
+  pixels(ctx, seam, LAVA.hot);
+  pixels(ctx, dark, LAVA.crust1);
+  pixels(ctx, lit, LAVA.crustHi);
   const bubbles: number[] = [];
   const pops: number[] = [];
   for (let gy = Math.floor(y0 / 28); gy <= y1 / 28; gy++) {
@@ -2003,13 +2135,85 @@ function drawLava(ctx: CanvasRenderingContext2D, h: Hazard, i: number, zone: Zon
       if (hash2(gx, gy, 960) > 0.35) continue;
       const bx = Math.round((gx + hash2(gx, gy, 961)) * 28);
       const by = Math.round((gy + hash2(gx, gy, 962)) * 28);
-      if (!visible(bx, by, 6) || clearanceAt(zone, bx * P, by * P) > -8) continue;
+      if (!visible(bx, by, 6) || clearanceAt(zone, bx * P, by * P) > -8 || clearanceAt(map.index, bx * P, by * P) < 8) continue;
       const phase = (t * 0.6 + hash2(gx, gy, 963)) % 1;
       (phase < 0.75 ? bubbles : pops).push(...circlePixels(bx, by, 1 + phase * 3, phase < 0.75 ? undefined : (X, Y) => bayer(X, Y) < 0.5));
     }
   }
   pixels(ctx, bubbles, PX.flame1);
   pixels(ctx, pops, PX.flame2);
+}
+
+/** A thorny tendril at the edge of a bramble clump: where it starts (art pixels), the way out there, its length and its own sway. */
+interface Tendril {
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+  len: number;
+  phase: number;
+}
+
+const tendrilsOf = new WeakMap<World['map'], Tendril[]>();
+
+/**
+ * The tendrils round the map's bramble clumps (worked out once per map): one every few pixels
+ * along each round clump's true, wandering edge, leaving out the stretches inside another clump.
+ */
+function brambleTendrils(map: World['map']): Tendril[] {
+  let found = tendrilsOf.get(map);
+  if (found) return found;
+  found = [];
+  const clumps = map.hazards.filter((h): h is Extract<Hazard, { shape: 'circle' }> => h.name === 'bramble' && h.shape === 'circle');
+  clumps.forEach((h, i) => {
+    const rough = h.rough ?? 0;
+    const n = Math.ceil((TAU * h.r) / P / 6);
+    for (let k = 0; k < n; k++) {
+      const a = ((k + hash2(i, k, 990)) / n) * TAU;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      let r = h.r;
+      if (rough) for (let it = 0; it < 4; it++) r = h.r + rough * edgeNoise(h.x + c * r, h.y + s * r);
+      const x = h.x + c * r;
+      const y = h.y + s * r;
+      if (clumps.some((o) => o !== h && solidDistance(o, x, y) < -P)) continue;
+      found!.push({ x: x / P, y: y / P, nx: c, ny: s, len: 4 + Math.floor(hash2(i, k, 991) * 5), phase: hash2(i, k, 992) * TAU });
+    }
+  });
+  tendrilsOf.set(map, found);
+  return found;
+}
+
+/**
+ * Thorny tendrils fraying out along the brambles' edges, swaying: each runs along the edge and
+ * curls outward, a thorn at its tip and others off its side. They reach no further out than the
+ * serpent is stung from (its body touching the edge), so the brambles look no bigger than they
+ * sting. Still with reduced flashing.
+ */
+function drawBrambleTendrils(ctx: CanvasRenderingContext2D, map: World['map'], t: number, quiet: boolean): void {
+  const dark: number[] = [];
+  const vine: number[] = [];
+  const thorns: number[] = [];
+  for (const d of brambleTendrils(map)) {
+    if (!visible(d.x, d.y, 10)) continue;
+    // Along the edge (one way or the other, by its phase), turned outward by its sway.
+    const side = d.phase < Math.PI ? 1 : -1;
+    const tx = -d.ny * side;
+    const ty = d.nx * side;
+    const out = 0.75 + (quiet ? 0 : 0.35 * Math.sin(t * 1.7 + d.phase));
+    for (let j = 1; j <= d.len; j++) {
+      const lift = Math.min(4, j * j * out * 0.12);
+      const x = Math.round(d.x + tx * j + d.nx * lift);
+      const y = Math.round(d.y + ty * j + d.ny * lift);
+      (j === d.len ? thorns : vine).push(x, y);
+      // Its shadow below it, and a thorn off its outer side every few pixels.
+      if (j < d.len) dark.push(x + 1, y + 1);
+      if (j % 3 === 2) thorns.push(Math.round(x + d.nx * 1.4), Math.round(y + d.ny * 1.4));
+    }
+  }
+  pixels(ctx, dark, BRAMBLE.edge);
+  pixels(ctx, vine, BRAMBLE.vine1);
+  pixels(ctx, thorns, BRAMBLE.thorn);
 }
 
 /** Pollen drifting up off a bramble patch, the motes twinkling pink (steady with reduced flashing). */
@@ -2030,23 +2234,101 @@ function drawBrambleLife(ctx: CanvasRenderingContext2D, zone: Zone, x0: number, 
   pixels(ctx, bright, PX.spore2);
 }
 
-/** Ice's sheen: a bright band sweeping across the sheet now and then, and glints that wink on and off. Both rest with reduced flashing. */
-function drawIceLife(ctx: CanvasRenderingContext2D, h: Hazard, i: number, zone: Zone, x0: number, y0: number, x1: number, y1: number, t: number, quiet: boolean): void {
+/** A sheet of ice: the ice zones that touch, taken as one, with the outline of their true (wandering) edge and their bounds, in art pixels. */
+interface IceSheet {
+  path: Path2D;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+const sheetsOf = new WeakMap<World['map'], IceSheet[]>();
+
+/**
+ * The map's ice sheets (worked out once per map): its ice zones grouped by which touch, each
+ * group's outline traced along the edge play uses (a round zone's wandering edge found angle by
+ * angle), drawn a couple of pixels in so the sheen keeps off the rim.
+ */
+function iceSheets(map: World['map']): IceSheet[] {
+  let found = sheetsOf.get(map);
+  if (found) return found;
+  const ice = map.hazards.filter((h) => h.name === 'ice');
+  const parent = ice.map((_, k) => k);
+  const root = (k: number): number => (parent[k] === k ? k : (parent[k] = root(parent[k])));
+  const touch = (a: Hazard, b: Hazard) => {
+    const p = solidBounds(a);
+    const q = solidBounds(b);
+    if (p.x1 < q.x0 || q.x1 < p.x0 || p.y1 < q.y0 || q.y1 < p.y0) return false;
+    if (a.shape !== 'circle' || b.shape !== 'circle') return true;
+    return Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r + (a.rough ?? 0) + (b.rough ?? 0);
+  };
+  for (let a = 0; a < ice.length; a++) for (let b = a + 1; b < ice.length; b++) if (touch(ice[a], ice[b])) parent[root(a)] = root(b);
+  const groups = new Map<number, Hazard[]>();
+  ice.forEach((h, k) => groups.set(root(k), [...(groups.get(root(k)) ?? []), h]));
+  found = [...groups.values()].map((members) => {
+    const path = new Path2D();
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const h of members) {
+      const b = solidBounds(h);
+      x0 = Math.min(x0, b.x0 / P);
+      y0 = Math.min(y0, b.y0 / P);
+      x1 = Math.max(x1, b.x1 / P);
+      y1 = Math.max(y1, b.y1 / P);
+      if (h.shape !== 'circle') {
+        hazardOutline(path, h);
+        continue;
+      }
+      const rough = h.rough ?? 0;
+      const n = Math.max(24, Math.ceil((TAU * h.r) / P / 2));
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * TAU;
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        // The edge lies where the distance outward equals the radius plus the wander there.
+        let r = h.r;
+        if (rough) for (let it = 0; it < 4; it++) r = h.r + rough * edgeNoise(h.x + c * r, h.y + s * r);
+        r -= 2 * P;
+        if (k === 0) path.moveTo((h.x + c * r) / P, (h.y + s * r) / P);
+        else path.lineTo((h.x + c * r) / P, (h.y + s * r) / P);
+      }
+      path.closePath();
+    }
+    return { path, x0, y0, x1, y1 };
+  });
+  sheetsOf.set(map, found);
+  return found;
+}
+
+/**
+ * Ice's sheen: a bright band sweeping across each sheet now and then, a fainter one trailing it,
+ * and glints that wink on and off. Both rest with reduced flashing.
+ */
+function drawIceLife(ctx: CanvasRenderingContext2D, sheet: IceSheet, k: number, zone: Zone, t: number, quiet: boolean): void {
   if (quiet) return;
+  const { x0, y0, x1, y1 } = sheet;
+  if (!visible((x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) / 2 + 8)) return;
   const span = x1 - x0 + (y1 - y0);
-  const s0 = x0 + y0 - 20 + ((t * 50 + i * 137) % (span + 140));
-  if (s0 < x1 + y1) {
+  const s0 = x0 + y0 - 20 + ((t * 50 + k * 137) % (span + 160));
+  if (s0 - 14 < x1 + y1) {
     ctx.save();
-    hazardPath(ctx, h);
-    ctx.clip();
-    ctx.beginPath();
-    ctx.moveTo(s0 - y0, y0);
-    ctx.lineTo(s0 + 5 - y0, y0);
-    ctx.lineTo(s0 + 5 - y1, y1);
-    ctx.lineTo(s0 - y1, y1);
-    ctx.closePath();
-    ctx.fillStyle = ditherPattern(ctx, PX.ice3, 0.5);
-    ctx.fill();
+    ctx.clip(sheet.path);
+    for (const [from, w, density] of [
+      [s0, 5, 0.5],
+      [s0 - 12, 2, 0.25],
+    ] as const) {
+      ctx.beginPath();
+      ctx.moveTo(from - y0, y0);
+      ctx.lineTo(from + w - y0, y0);
+      ctx.lineTo(from + w - y1, y1);
+      ctx.lineTo(from - y1, y1);
+      ctx.closePath();
+      ctx.fillStyle = ditherPattern(ctx, PX.ice3, density);
+      ctx.fill();
+    }
     ctx.restore();
   }
   const glints: number[] = [];
