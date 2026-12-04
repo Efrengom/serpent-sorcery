@@ -28,6 +28,12 @@ export function clampCamera(cam: Camera, width: number, height: number): void {
 /**
  * Follows the head. With `steady` (the Steady camera option) the view stays centred on the head
  * with no lookahead or easing. Big jumps (a teleport, a new map) snap instead of easing.
+ *
+ * The target is kept inside the map before the jump is measured: by a side edge the view stops
+ * half its width in, so the head (and the point ahead of it) can be most of that from the
+ * camera, and measured against the unclamped point every small turn there read as a teleport.
+ * The camera snapped along with the lookahead instead of easing, and on a wide window it
+ * jittered between snapping and easing as the head turned up and down.
  */
 export function updateCamera(
   cam: Camera,
@@ -38,15 +44,15 @@ export function updateCamera(
   steady: boolean,
 ): void {
   const ahead = steady ? 0 : CAMERA.lookahead;
-  const tx = head.x + Math.cos(head.heading) * ahead;
-  const ty = head.y + Math.sin(head.heading) * ahead;
-  if (steady || Math.hypot(tx - cam.x, ty - cam.y) > CAMERA.snapDistance) {
-    cam.x = tx;
-    cam.y = ty;
+  const target = { x: head.x + Math.cos(head.heading) * ahead, y: head.y + Math.sin(head.heading) * ahead, viewW: cam.viewW, viewH: cam.viewH };
+  clampCamera(target, width, height);
+  if (steady || Math.hypot(target.x - cam.x, target.y - cam.y) > CAMERA.snapDistance) {
+    cam.x = target.x;
+    cam.y = target.y;
   } else {
     const k = 1 - Math.exp(-dt / CAMERA.ease);
-    cam.x += (tx - cam.x) * k;
-    cam.y += (ty - cam.y) * k;
+    cam.x += (target.x - cam.x) * k;
+    cam.y += (target.y - cam.y) * k;
   }
   clampCamera(cam, width, height);
 }
