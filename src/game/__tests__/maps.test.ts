@@ -345,6 +345,36 @@ describe('the camera', () => {
     expect(cam.y).toBeCloseTo(900 + CAMERA.lookahead, 6);
   });
 
+  it('eases, not snaps, through a U-turn by a side edge, where the view stops short of the head', () => {
+    // By a side edge the view stops half its width in, far from the head. A U-turn there once
+    // read as a teleport partway round, so the camera jumped 100 units in a frame and jittered.
+    const map = buildLayout(RUINS, 7);
+    const dt = 1 / 60;
+    for (const [side, x] of [
+      ['left', map.bounds.minX + 80],
+      ['right', map.bounds.maxX - 80],
+    ] as const) {
+      for (const viewW of [1600, 2400]) {
+        const s = new Snake(x, map.height / 2, -Math.PI / 2);
+        const cam = createCamera(s.x, s.y);
+        cam.viewW = viewW;
+        // Up for a second, so the camera settles; then hold down to turn.
+        for (let i = 0; i < 60; i++) {
+          s.update(dt, 0, -1, map);
+          updateCamera(cam, s, map.width, map.height, dt, false);
+        }
+        let worst = 0;
+        for (let i = 0; i < 70; i++) {
+          const [cx, cy] = [cam.x, cam.y];
+          s.update(dt, 0, 1, map);
+          updateCamera(cam, s, map.width, map.height, dt, false);
+          worst = Math.max(worst, Math.hypot(cam.x - cx, cam.y - cy));
+        }
+        expect(worst, `${side} edge, view ${viewW} wide`).toBeLessThan(10);
+      }
+    }
+  });
+
   it('never shows past the map edge', () => {
     const cam = createCamera(0, 0);
     clampCamera(cam, 6400, 3600);
