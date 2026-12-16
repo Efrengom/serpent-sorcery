@@ -1,5 +1,6 @@
 import { placeBreakables } from './breakables';
 import { createCamera, clampCamera, type Camera } from './camera';
+import type { Affliction } from './afflictions';
 import type { CastTier } from './cast';
 import type { AspectId, BossId, BossMove, DuoId, EnemyKind, SpellId } from './config';
 import { DIRECTOR, LEVEL_TOOLS, SPELL_IDS, ULTIMATE } from './config';
@@ -28,6 +29,7 @@ import {
 } from './progression';
 import { emptyRecap, type HurtSource, type RunRecap } from './recap';
 import { KNOWN_RELICS, RELIC_CHOICES, relicMods, type RelicId } from './relics';
+import { placeLandmarks, type Living } from './landmarks';
 import { placeSites, siteMods, type PactId, type RiftState, type Site } from './sites';
 import type { UltimateId } from './ultimates';
 import { PathTrail, Snake } from './snake';
@@ -183,6 +185,9 @@ export interface Enemy {
   /** Shocked by Overload, or chilled by Rimeshot, until this game time. */
   shockUntil: number;
   chillUntil: number;
+  /** Damage over time from the serpent's magic (afflictions.ts), or null. */
+  poison: Affliction | null;
+  burning: Affliction | null;
   nav: EnemyNav;
 }
 
@@ -526,6 +531,10 @@ export interface World {
   sites: Site[];
   rift: RiftState | null;
   riftReward: boolean;
+  /** This map's living landmarks (landmarks.ts), the spells tempered at a forge this run (how many times each), and the landmarks whose hint has been shown. */
+  living: Living[];
+  tempered: Record<string, number>;
+  hinted: string[];
   /** Shrine pacts taken, seconds left of a cursed chest's curse, and shards spent at merchants. */
   pacts: PactId[];
   chestCurse: number;
@@ -723,6 +732,9 @@ export function createWorld(
     sites: [],
     rift: null,
     riftReward: false,
+    living: [],
+    tempered: {},
+    hinted: [],
     pacts: [],
     chestCurse: 0,
     spentShards: 0,
@@ -832,6 +844,7 @@ export function createWorld(
   };
   placeBreakables(world);
   placeVents(world);
+  placeLandmarks(world);
   placeSites(world);
   return world;
 }

@@ -7,6 +7,7 @@ import { buildLayout, mapArea, mapForIndex, mapSeed } from './maps';
 import { clamp, dist, TAU, type Vec } from './math';
 import { createFlowField, refreshFlowField } from './nav';
 import { offerRelics, RELIC_TUNING, takeRelic, type RelicId } from './relics';
+import { placeLandmarks } from './landmarks';
 import { placeSites } from './sites';
 import { refreshStats } from './world';
 import { COLORS } from './palette';
@@ -147,6 +148,7 @@ export function enterNextMap(world: World): void {
   refreshFlowField(world.flow, s.x, s.y);
   placeBreakables(world);
   placeVents(world);
+  placeLandmarks(world);
   placeSites(world);
 
   world.bossClearing = -1;

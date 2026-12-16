@@ -1,3 +1,4 @@
+import { updateAfflictions } from './afflictions';
 import { pushOutOfBreakables } from './breakables';
 import { inView, viewRect } from './camera';
 import { ARCHETYPE, BOSS_MOVES, BOSSES, DEPTH, DIRECTOR, EFFECTS, ELITE, ENEMIES, HAZARDS, HEAT, METEORS, NAV, SNAKE, type EnemyKind } from './config';
@@ -164,6 +165,8 @@ export function spawnEnemy(world: World, kind: EnemyKind, x: number, y: number, 
     stunned: 0,
     shockUntil: 0,
     chillUntil: 0,
+    poison: null,
+    burning: null,
     nav: { next: 0, direct: true, sight: true, angle: heading, far: 0, stuck: 0, lastX: x, lastY: y },
     bossId: world.map.def.boss,
     burn: 0,
@@ -1228,6 +1231,7 @@ export function updateEnemies(world: World, dt: number): void {
     e.x = clamp(e.x, b.minX + e.r, b.maxX - e.r);
     e.y = clamp(e.y, b.minY + e.r, b.maxY - e.r);
     burnFoe(world, e, dt);
+    updateAfflictions(world, e, dt);
   }
 
   // Soft separation so groups spread out and stay readable.

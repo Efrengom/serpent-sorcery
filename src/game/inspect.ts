@@ -1,3 +1,4 @@
+import { afflict } from './afflictions';
 import { BEASTS } from './bestiary';
 import { BUFF_INFO, damageBreakable } from './breakables';
 import { damageEnemy, killEnemy, updateCrystals, updateShots } from './combat';
@@ -31,12 +32,14 @@ export type SubjectGroup = 'Serpents' | 'Foes' | 'Archmages' | 'Spells' | 'Ultim
 export const SUBJECT_GROUPS: SubjectGroup[] = ['Serpents', 'Foes', 'Archmages', 'Spells', 'Ultimates', 'Objects', 'Ground', 'Sites', 'Floors', 'Relics'];
 
 /** Held while a foe idles; in a live run they come and go as they would in play. */
-export type FoeStatus = 'frozen' | 'chilled' | 'stunned' | 'shocked' | 'burrowed' | 'collapsed';
+export type FoeStatus = 'frozen' | 'chilled' | 'stunned' | 'shocked' | 'poisoned' | 'burning' | 'burrowed' | 'collapsed';
 export const STATUS_NAMES: Record<FoeStatus, string> = {
   frozen: 'Frozen',
   chilled: 'Chilled',
   stunned: 'Stunned',
   shocked: 'Shocked',
+  poisoned: 'Poisoned',
+  burning: 'Burning',
   burrowed: 'Burrowed',
   collapsed: 'Collapsed',
 };
@@ -184,7 +187,7 @@ function openMiddle(w: World): Vec {
 
 /** Empties the world of everything a subject or run put in it, leaving the map. */
 function clearWorld(w: World): void {
-  for (const list of [w.enemies, w.portals, w.bolts, w.shots, w.crystals, w.breakables, w.refills, w.pickups, w.novas, w.arcs, w.frostFields, w.beams, w.echoes, w.shatters, w.constricts, w.particles, w.floaters, w.groundFx, w.blasts, w.vents, w.sites, w.stars, w.ultRings])
+  for (const list of [w.enemies, w.portals, w.bolts, w.shots, w.crystals, w.breakables, w.refills, w.pickups, w.novas, w.arcs, w.frostFields, w.beams, w.echoes, w.shatters, w.constricts, w.particles, w.floaters, w.groundFx, w.blasts, w.vents, w.sites, w.living, w.stars, w.ultRings])
     list.length = 0;
   Object.assign(w, {
     ward: null,
@@ -206,6 +209,7 @@ function clearWorld(w: World): void {
     hurtFlash: 0,
     zeroUntil: 0,
     chestCurse: 0,
+    tempered: {},
     aspects: {},
     duos: [],
     mapStart: w.time,
@@ -253,6 +257,8 @@ function applyLive(stage: Stage, e: Enemy): void {
     if (s === 'stunned') e.stunned = 2;
     if (s === 'chilled') e.chillUntil = w.time + 4;
     if (s === 'shocked') e.shockUntil = w.time + 4;
+    if (s === 'poisoned') afflict(w, e, 'poison', 6, 4, 'venom');
+    if (s === 'burning') afflict(w, e, 'burning', 8, 4, 'fireball');
   }
   if (e.kind !== 'boss') return;
   if (e.bossId === 'ascendant') e.hp = e.maxHp * [1, 0.6, 0.3][o.phase];
@@ -271,6 +277,9 @@ function pose(stage: Stage, e: Enemy): void {
   e.chill = has('chilled') ? 1 : 0;
   e.chillUntil = has('chilled') ? w.time + 1 : 0;
   e.shockUntil = has('shocked') ? w.time + 1 : 0;
+  // Held for the look only: no damage while it idles.
+  e.poison = has('poisoned') ? { dps: 0, until: w.time + 1, tick: 1, stacks: 1, source: 'venom' } : null;
+  e.burning = has('burning') ? { dps: 0, until: w.time + 1, tick: 1, stacks: 1, source: 'fireball' } : null;
   e.hidden = has('burrowed');
   e.pile = has('collapsed') ? 1 : 0;
   if (e.kind === 'boss') {
@@ -447,7 +456,7 @@ const only = (f: Partial<SubjectFeatures>): SubjectFeatures => ({ ...FEATURES, .
 function foeSubject(kind: Exclude<EnemyKind, 'boss'>): Subject {
   const beast = BEASTS[kind];
   const c = ENEMIES[kind];
-  const statuses: FoeStatus[] = ['frozen', 'chilled', 'stunned', 'shocked'];
+  const statuses: FoeStatus[] = ['frozen', 'chilled', 'stunned', 'shocked', 'poisoned', 'burning'];
   if (kind === 'burrowViper') statuses.push('burrowed');
   if (kind === 'rattler') statuses.push('collapsed');
   return {

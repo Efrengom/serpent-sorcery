@@ -3,6 +3,7 @@ import { beginDescent } from './descent';
 import { beginFinale, finaleDue, winRun } from './finale';
 import { addShake, burst, floater, hitStop } from './effects';
 import { spawnEnemy } from './enemies';
+import { temperMult } from './landmarks';
 import { clamp, dist2, TAU } from './math';
 import { COLORS } from './palette';
 import { hurtKey, type DamageSource, type HurtSource } from './recap';
@@ -44,6 +45,8 @@ export function damageEnemy(
   knockY = 0,
   hitX = e.x,
   hitY = e.y,
+  /** A damage-over-time tick: no hit sound, fewer sparks and a small number in `color`. */
+  quiet = false,
 ): void {
   // Nothing reaches a foe under the floor.
   if (e.dead || e.hidden) return;
@@ -65,6 +68,8 @@ export function damageEnemy(
   if ((e.elite || e.kind === 'boss') && hasRelic(world, 'huntersMark')) amount *= RELIC_TUNING.markDamage;
   // Absolute Zero: what it froze shatters easily.
   amount *= zeroBrittle(world, e);
+  // Tempered at the Forge: a spell does more for the rest of the run.
+  amount *= temperMult(world, spell);
   // Empower (a buff) strengthens every spell, on top of a clean cast's bonus.
   if (world.buffs.empower > 0 && spell !== 'constrict' && spell !== 'hazard') amount *= BUFFS.empower.damage;
   const stats = world.recap.spells[spell];
@@ -88,19 +93,19 @@ export function damageEnemy(
   const collapses = e.kind === 'rattler' && (spell === 'bolt' || spell === 'lightning');
   if (e.hp > 0 && e.hp - amount <= 0 && !collapses) stats.kills++;
   e.hp -= amount;
-  e.flash = 0.12;
+  e.flash = quiet ? 0.05 : 0.12;
   const arch = ARCHETYPE[e.kind];
   const knockScale = arch === 'boss' ? 0.05 : arch === 'brute' ? 0.4 : arch === 'rival' ? 0.3 : 1;
   e.kx += knockX * knockScale;
   e.ky += knockY * knockScale;
-  burst(world, hitX, hitY, color, 5, 180, { size: 2.5, life: 0.3 });
-  floater(world, hitX + (world.rng() - 0.5) * 12, hitY - e.r, String(Math.round(amount)), '#ffffff', {
-    size: 13,
+  burst(world, hitX, hitY, color, quiet ? 2 : 5, quiet ? 90 : 180, { size: 2.5, life: 0.3 });
+  floater(world, hitX + (world.rng() - 0.5) * 12, hitY - e.r, String(Math.round(amount)), quiet ? color : '#ffffff', {
+    size: quiet ? 11 : 13,
     life: 0.55,
     vy: -70,
     damageNumber: true,
   });
-  world.sfx('hit');
+  if (!quiet) world.sfx('hit');
   if (e.hp <= 0) {
     if (collapses) collapse(world, e);
     else killEnemy(world, e);

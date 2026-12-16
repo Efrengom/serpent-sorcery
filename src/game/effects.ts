@@ -18,9 +18,10 @@ export function burst(
   color: string,
   count: number,
   speed: number,
-  opts: { size?: number; life?: number; kind?: Particle['kind']; drag?: number; dir?: number; spread?: number } = {},
+  opts: { size?: number; life?: number; kind?: Particle['kind']; drag?: number; dir?: number; spread?: number; rng?: () => number } = {},
 ): void {
-  const rng = world.rng;
+  // A system with its own generator passes it, so the run's own stays untouched.
+  const rng = opts.rng ?? world.rng;
   for (let i = 0; i < count; i++) {
     const a = opts.dir !== undefined ? opts.dir + (rng() - 0.5) * (opts.spread ?? 1) : rng() * TAU;
     const s = speed * (0.35 + rng() * 0.65);

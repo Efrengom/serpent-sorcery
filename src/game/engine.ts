@@ -4,6 +4,7 @@ import { clampCamera, updateCamera } from './camera';
 import { castPower, castTier, tierBonusLabel } from './cast';
 import { ARENA, ASPECTS, BOSSES, BUFFS, CLEAN_CAST, DUOS, HAZARDS, EVOLUTIONS, GESTURE, HIT_STOP, SIM, SPELL_IDS, SPELL_INFO, SPELLS, type SpellId } from './config';
 import { updateConstrict } from './constrict';
+import { afterCast, amongSpires, focusCast, sporeLeft, temperSpell, updateLandmarks } from './landmarks';
 import { gainXp, hurtPlayer, updateContacts, updateCrystals, updateShots } from './combat';
 import { beginDescent, leaveForNextMap, updateDescent } from './descent';
 import { updateFinale, victoryReady } from './finale';
@@ -95,6 +96,9 @@ export interface HudSnapshot {
   /** A rift being fought (elites slain of those needed, seconds left), and a cursed chest's curse. */
   rift: { kills: number; need: number; left: number } | null;
   curse: number;
+  /** Seconds of Spore Grotto attunement left, and whether the head is among the Obsidian Spires. */
+  attuned: number;
+  focused: boolean;
   /** The wizard's ultimate: its name, colour, cooldown and whether it's running. */
   ultimate: { name: string; color: string; remaining: number; total: number; active: number; flash: number };
 }
@@ -468,6 +472,15 @@ export class Game {
   chooseSite(choice: string | null): void {
     if (this.phase !== 'event') return;
     const w = this.world;
+    if (this.siteId === 0) {
+      // The Forge's choice: temper a spell, or leave it be.
+      if (choice && temperSpell(w, choice)) audio.play('select');
+      else if (!choice) audio.play('select');
+      this.events.onSiteOffer(null);
+      this.last = performance.now();
+      this.setPhase('playing');
+      return;
+    }
     const site = w.sites.find((s) => s.id === this.siteId);
     if (choice && site && chooseAtSite(w, site.id, choice) && site.kind === 'merchant') {
       const offer = siteOffer(w, site);
@@ -622,22 +635,26 @@ export class Game {
     const pick = this.autoPick(spell);
     const target = pick ? autoAimPoint(w, pick) : press;
     // A cleanly drawn sigil is stronger.
-    const tier = castTier(result.kind, result.score);
+    // Among the Obsidian Spires every sigil casts at Perfect power, though the recap and relics still see how it was drawn.
+    const real = castTier(result.kind, result.score);
+    const focused = focusCast(w);
+    const tier = focused ? 'perfect' : real;
     castSpell(w, spell, target, castPower(tier));
-    w.recap.casts[tier]++;
+    afterCast(w);
+    w.recap.casts[real]++;
     const cd = spellCooldown(spell, w.stats);
     w.cooldowns[spell] = cd;
     w.cooldownTotals[spell] = cd;
-    afterSigil(w, spell, tier === 'perfect', () => castSpell(w, spell, target, castPower(tier)));
+    afterSigil(w, spell, real === 'perfect', () => castSpell(w, spell, target, castPower(tier)));
     w.castFlash[spell] = 1;
     floater(w, c.x, fy, `${name}!`, SPELL_COLORS[spell], { size: 24, life: 0.9, screen: true });
     if (tier !== 'rough') {
-      floater(w, c.x, fy + 26, `${tier === 'perfect' ? 'Perfect' : 'Clean'} ${tierBonusLabel(tier)}`, tier === 'perfect' ? COLORS.nova : '#dfe8ff', {
+      floater(w, c.x, fy + 26, `${focused ? 'Focused' : tier === 'perfect' ? 'Perfect' : 'Clean'} ${tierBonusLabel(tier)}`, tier === 'perfect' ? COLORS.nova : '#dfe8ff', {
         size: tier === 'perfect' ? 18 : 15,
         life: 0.9,
         screen: true,
       });
-      if (tier === 'perfect') audio.play('perfect');
+      if (real === 'perfect') audio.play('perfect');
     }
     this.gesture.fade = { points, color: SPELL_COLORS[spell], t: 0 };
   }
@@ -758,6 +775,14 @@ export class Game {
         this.siteId = site.id;
         this.setPhase('event');
         this.events.onSiteOffer(siteOffer(w, site));
+        return;
+      }
+      // The Forge (a living landmark) opens its own choice on the same panel.
+      const forge = updateLandmarks(w, dt);
+      if (forge) {
+        this.siteId = forge.siteId;
+        this.setPhase('event');
+        this.events.onSiteOffer(forge);
         return;
       }
       if (w.riftReward) {
@@ -908,6 +933,8 @@ export class Game {
       phoenix: w.phoenix,
       rift: w.rift ? { kills: riftKills(w), need: w.rift.need, left: riftLeft(w) } : null,
       curse: w.chestCurse,
+      attuned: sporeLeft(w),
+      focused: amongSpires(w),
       ultimate: {
         name: ULTIMATES[w.ult.id].name,
         color: ULTIMATES[w.ult.id].color,
