@@ -104,6 +104,18 @@ const ICONS = {
     rows: ['..ttttt..', '.t.....t.', 't..kkk..t', 't.k...k.t', 't.k.r.k.t', 't..kkk..t', '.t.....t.', '..ttt.tt.', '......t..'],
     colors: { t: PX.teal2, k: PX.teal1, r: PX.hurt1 },
   },
+  barbs: {
+    rows: ['w...w...w', '.w.ttt.w.', '..tttdt..', '.wtttdtw.', 'wtttttdtw', '.wtttdtw.', '..tttdt..', '.w.ttt.w.', 'w...w...w'],
+    colors: { t: PX.teal2, d: PX.teal1, w: PX.eye },
+  },
+  venom: {
+    rows: ['....k....', '...kgk...', '..kgggk..', '.kgwggdk.', '.kgwgggk.', '.kgggggk.', '..kdddk..', 'pppkkkppp', '.ppppppp.'],
+    colors: { k: PX.ink, g: PX.green1, w: PX.green3, d: PX.green0, p: PX.purple2 },
+  },
+  mirror: {
+    rows: ['....k....', '...kwk...', '..kwiik..', '.kwwiiik.', 'kwwiiiiik', '.kiiiidk.', '..kiidk..', '...kdk...', '....k....'],
+    colors: { k: PX.ink, w: PX.ice3, i: PX.ice2, d: PX.ice1 },
+  },
   skull: {
     rows: ['.kkkkk.', 'kwwwwwk', 'kwkwkwk', 'kwwwwwk', '.kwwwk.', '.kwkwk.', '..kkk..'],
     colors: { k: PX.ink, w: PX.hurt2 },
@@ -170,6 +182,9 @@ const UPGRADE_ICON: Record<string, IconName> = {
   'over-power': 'star',
   'over-vigor': 'heart',
   'over-focus': 'hourglass',
+  'mutation-barbs': 'barbs',
+  'mutation-venom': 'venom',
+  'mutation-mirror': 'mirror',
 };
 
 /** Upgrade/meta glyph: its pixel icon, or the plain symbol for one without an icon. */

@@ -4,6 +4,7 @@ import { clampCamera, updateCamera } from './camera';
 import { castPower, castTier, tierBonusLabel } from './cast';
 import { ARENA, ASPECTS, BOSSES, BUFFS, CLEAN_CAST, DUOS, HAZARDS, EVOLUTIONS, GESTURE, HIT_STOP, SIM, SPELL_IDS, SPELL_INFO, SPELLS, type SpellId } from './config';
 import { updateConstrict } from './constrict';
+import { updateMutations } from './mutations';
 import { gainXp, hurtPlayer, updateContacts, updateCrystals, updateShots } from './combat';
 import { beginDescent, leaveForNextMap, updateDescent } from './descent';
 import { updateFinale, victoryReady } from './finale';
@@ -732,6 +733,7 @@ export class Game {
       updateBreakables(w, dt);
       updateCamera(w.camera, w.snake, w.map.width, w.map.height, dt, this.options.steadyCamera);
       updateConstrict(w, dt);
+      updateMutations(w, dt);
       updateRelics(w, dt, (x, y, a, damage) => spawnBolt(w, x, y, a, damage, 0, SPELLS.bolt.radius));
       updateUltimate(w, dt);
     }

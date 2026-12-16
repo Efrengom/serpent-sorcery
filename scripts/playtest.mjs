@@ -856,6 +856,43 @@ try {
     check('a real line stroke fires an Arcane Lance beam once evolved', lance.evolved && lance.beams > 0 && lance.texts.includes('Arcane Lance!'), lance);
   }
 
+  // ============================================================== Part A3b: serpent mutations on the body
+  {
+    await page.evaluate(() => {
+      const w = window.__serpent.debug().world;
+      w.invuln = 1e9;
+      w.mutations.barbs = 1;
+      w.mutations.venom = 1;
+      w.mutations.mirror = 1;
+      w.mirrorReadyAt = 0;
+      w.puddles.length = 0;
+      // A foe arrives on the middle of the body.
+      const seg = w.snake.segments[Math.floor(w.snake.segments.length / 2)];
+      w.portals.push({ x: seg.x, y: seg.y, kind: 'chaser', t: 0, duration: 0.01 });
+    });
+    await sleep(500);
+    const body = await page.evaluate(() => {
+      const w = window.__serpent.debug().world;
+      const seg = w.snake.segments[Math.min(4, w.snake.segments.length - 1)];
+      w.shots.push({ x: seg.x, y: seg.y, vx: 0, vy: 0, r: 8, damage: 5, life: 3, spin: 0, source: { kind: 'caster', attack: 'shot' }, look: 'orb' });
+      return { barbs: w.recap.spells.barbs.damage, puddles: w.puddles.length };
+    });
+    await sleep(150);
+    const after = await page.evaluate(() => {
+      const w = window.__serpent.debug().world;
+      return { mirrorCooling: w.mirrorReadyAt > w.time, shotsLeft: w.shots.length, mirrorBolts: w.bolts.filter((b) => b.mirror).length + w.recap.spells.mirror.casts, puddles: w.puddles.length };
+    });
+    await page.screenshot({ path: path.join(OUT, '12b-mutations.png') });
+    check('Barbed Scales cut a foe that lands on the body', body.barbs > 0, body);
+    check('Venom Trail leaves puddles behind the moving tail', body.puddles > 0 && after.puddles > 0, { body, after });
+    check('Mirror Scales catch a shot on the body and recharge', after.mirrorCooling, after);
+    await page.evaluate(() => {
+      const w = window.__serpent.debug().world;
+      Object.assign(w.mutations, { barbs: 0, venom: 0, mirror: 0 });
+      w.puddles.length = 0;
+    });
+  }
+
   // ============================================================== Part A4: live sigil reading, clean casts, Constrict
   {
     await page.evaluate(() => {
@@ -1392,7 +1429,7 @@ try {
   const runSnapshot = () =>
     page.evaluate(() => {
       const w = window.__serpent.debug().world;
-      return { up: { ...w.upgrades }, stats: { ...w.stats }, hp: w.hp, known: [...w.known], evolved: { ...w.evolved }, aspects: { ...w.aspects }, duos: [...w.duos], over: { ...w.overcharge } };
+      return { up: { ...w.upgrades }, stats: { ...w.stats }, hp: w.hp, known: [...w.known], evolved: { ...w.evolved }, aspects: { ...w.aspects }, duos: [...w.duos], over: { ...w.overcharge }, mutations: { ...w.mutations } };
     });
   const spellOf = { 'Arcane Bolt!': 'line', 'Forked Lightning!': 'vee', 'Arcane Nova!': 'circle', 'Arcane Lance!': 'line', 'Tempest!': 'vee', 'Supernova!': 'circle' };
   const LEARN_BY_NAME = { 'Arcane Ward': 'ward', 'Frost Field': 'frost' };
@@ -1433,7 +1470,9 @@ try {
           ? after.duos.includes(card.slice(4)) && !before.duos.includes(card.slice(4))
           : card.startsWith('over-')
             ? after.over[card.slice(5)] === before.over[card.slice(5)] + 1
-            : id
+            : card.startsWith('mutation-')
+              ? after.mutations[card.slice(9)] === before.mutations[card.slice(9)] + 1
+              : id
         ? after.up[id] === before.up[id] + 1 && othersSame && JSON.stringify(after.stats) !== JSON.stringify(before.stats)
         : LEARN_BY_NAME[name]
           ? after.known.includes(LEARN_BY_NAME[name]) && !before.known.includes(LEARN_BY_NAME[name])

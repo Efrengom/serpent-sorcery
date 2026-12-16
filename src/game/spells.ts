@@ -92,7 +92,7 @@ export function spawnBolt(
   damage: number,
   pierce: number,
   r: number,
-  opts: { seek?: boolean; bounces?: number; life?: number } = {},
+  opts: { seek?: boolean; bounces?: number; life?: number; mirror?: boolean } = {},
 ): void {
   if (world.bolts.length >= EFFECTS.maxBolts) return;
   const cfg = SPELLS.bolt;
@@ -108,6 +108,7 @@ export function spawnBolt(
     hit: [],
     seek: opts.seek ?? false,
     bounces: opts.bounces ?? 0,
+    mirror: opts.mirror,
   });
 }
 
@@ -643,7 +644,8 @@ export function updateBolts(world: World, dt: number): void {
         if (enemyHitTest(e, b.x, b.y, b.r + 5)) {
           b.hit.push(e.id);
           const sp = Math.hypot(b.vx, b.vy) || 1;
-          boltHit(world, e, b.damage, (b.vx / sp) * 160, (b.vy / sp) * 160, b.x, b.y);
+          if (b.mirror) damageEnemy(world, e, b.damage, 'mirror', COLORS.bolt, (b.vx / sp) * 160, (b.vy / sp) * 160, b.x, b.y);
+          else boltHit(world, e, b.damage, (b.vx / sp) * 160, (b.vy / sp) * 160, b.x, b.y);
           b.pierce--;
           if (b.pierce < 0) {
             // Ricochet: a spent bolt bounces on to the nearest foe it hasn't hit.

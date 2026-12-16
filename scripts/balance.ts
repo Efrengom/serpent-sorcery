@@ -22,6 +22,7 @@ import { castUltimate, updateUltimate } from '../src/game/ultimates';
 import { ARENA, BUFFS, HAZARDS, SPELL_IDS, SPELLS, type SpellId } from '../src/game/config';
 import { gainXp, hurtPlayer, updateContacts, updateCrystals, updateShots } from '../src/game/combat';
 import { updateConstrict } from '../src/game/constrict';
+import { updateMutations } from '../src/game/mutations';
 import { updateDirector, updateEnemies, updatePortals } from '../src/game/enemies';
 import { updateEffects } from '../src/game/effects';
 import { hazardAt, onIce, updateHazards } from '../src/game/hazards';
@@ -168,6 +169,7 @@ function step(w: World, rng: () => number): void {
   updateBreakables(w, DT);
   updateCamera(w.camera, w.snake, w.map.width, w.map.height, DT, false);
   updateConstrict(w, DT);
+  updateMutations(w, DT);
   updateRelics(w, DT, (x, y, a, damage) => spawnBolt(w, x, y, a, damage, 0, SPELLS.bolt.radius));
   updateUltimate(w, DT);
   cast(w);

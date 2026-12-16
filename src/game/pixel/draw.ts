@@ -1,5 +1,6 @@
 import { ARCHETYPE, DESCENT, ENEMIES, PIXEL_ART, SNAKE, type BossId } from '../config';
 import { hash2 } from '../hash';
+import { mirrorReady } from '../mutations';
 import { aimLines, attackLane, blastInFlight, blastProgress, flameCone, windup } from '../telegraph';
 import { castRay, clearanceAt, edgeNoise, solidBounds, solidDistance } from '../terrain';
 import type { BreakableLook, Hazard, Rect, Solid } from '../maps/types';
@@ -10,7 +11,7 @@ import { stormAngle, ULTIMATES } from '../ultimates';
 import { WIZARDS } from '../wizards';
 import { FINALE } from '../finale';
 import { SITE_INFO, SITES } from '../sites';
-import type { Blast, BuffId, Enemy, GestureView, GroundFx, PickupKind, World } from '../world';
+import type { Blast, BuffId, Enemy, GestureView, GroundFx, PickupKind, Puddle, World } from '../world';
 import { BUFF_INFO, HEAL_COLOR } from '../breakables';
 import { bayer, blit, createCanvas, gridSprite, inked, type Sprite } from './bake';
 import { BRAMBLE, LAVA } from './floor/palette';
@@ -1005,7 +1006,7 @@ export function drawWarningMarks(ctx: CanvasRenderingContext2D, world: World): v
   }
 }
 
-/** Elite auras, the frosty dither on chilled foes and the ice block around frozen ones. */
+/** Elite auras, poison bubbles and flames, the frosty dither on chilled foes and the ice block around frozen ones. */
 function drawEnemyStatus(ctx: CanvasRenderingContext2D, e: Enemy, time: number): void {
   const x = e.x / P;
   const y = e.y / P;
@@ -1055,6 +1056,24 @@ function drawEnemyStatus(ctx: CanvasRenderingContext2D, e: Enemy, time: number):
     for (let i = 0; i < 3; i++) {
       const a = time * 5 + (i / 3) * TAU;
       px(ctx, x + Math.cos(a) * (R + 2), y - R - 3 + Math.sin(a) * 2, PX.crackHot);
+    }
+  }
+  if (e.poison) {
+    // Poisoned: green bubbles rising off it.
+    for (let i = 0; i < 3; i++) {
+      const k = (time * 0.9 + i / 3) % 1;
+      const bx = x + Math.sin(i * 2.4 + time * 2) * R * 0.6;
+      px(ctx, bx, y - R * 0.2 - k * (R + 6), k < 0.7 ? PX.green1 : PX.green2);
+    }
+  }
+  if (e.burning) {
+    // Burning: flames licking up round it.
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.4;
+      const fx = x + Math.cos(a) * R * 0.7;
+      const fy = y + Math.sin(a) * R * 0.5 - R * 0.3;
+      const h = 2 + Math.round(1.5 + 1.5 * Math.sin(time * 14 + i * 1.7));
+      for (let j = 0; j < h; j++) px(ctx, fx, fy - j, j === h - 1 ? PX.flame1 : PX.flame0);
     }
   }
   if (e.frozen > 0) {
@@ -1180,21 +1199,56 @@ export function drawBeams(ctx: CanvasRenderingContext2D, world: World): void {
 
 // ---------------------------------------------------------------- the player's serpent
 
+/**
+ * Mutations on the body: Barbed Scales put bone spikes out of every third segment (longer with each
+ * rank), and ready Mirror Scales carry a pale sheen running down the body (steady glints when `quiet`).
+ */
+function drawMutationScales(ctx: CanvasRenderingContext2D, world: World, radii: number[], t: number, quiet: boolean): void {
+  const { barbs } = world.mutations;
+  const segs = world.snake.segments;
+  const n = segs.length;
+  if (barbs > 0) {
+    for (let i = 2; i < n; i += 3) {
+      const a = segs[Math.max(0, i - 1)];
+      const b = segs[Math.min(n - 1, i + 1)];
+      const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const nx = -(b.y - a.y) / d;
+      const ny = (b.x - a.x) / d;
+      const x = segs[i].x / P;
+      const y = segs[i].y / P;
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < barbs; k++) px(ctx, x + nx * side * (radii[i] + k), y + ny * side * (radii[i] + k), k === barbs - 1 ? PX.eye : PX.teal3);
+      }
+    }
+  }
+  if (mirrorReady(world)) {
+    const head = quiet ? -1 : (t * 16) % (n + 10);
+    for (let i = 0; i < n; i++) {
+      const k = quiet ? (i % 4 === 0 ? 1 : 0) : Math.max(0, 1 - Math.abs(i - head) / 3);
+      if (k < 0.3) continue;
+      const x = segs[i].x / P - radii[i] * 0.3;
+      const y = segs[i].y / P - radii[i] * 0.4;
+      px(ctx, x, y, k > 0.7 ? PX.white : PX.ice3, k > 0.7 ? 2 : 1, 1);
+      if (k > 0.7) px(ctx, x + 1, y + 1, PX.ice2);
+    }
+  }
+}
+
 export function drawSerpent(ctx: CanvasRenderingContext2D, world: World, gesture: GestureView, t: number, quiet = false): void {
   const invulnerable = world.invuln > 0 && world.time > 1.6;
   if (quiet && invulnerable) {
     // Reduced flashing: see-through for the whole invulnerability window instead of flickering.
     ctx.globalAlpha = 0.55;
-    drawSerpentBody(ctx, world, gesture, t, false);
+    drawSerpentBody(ctx, world, gesture, t, false, true);
     ctx.globalAlpha = 1;
     return;
   }
   // Classic pixel-game invulnerability: the sprite flickers instead of fading.
   if (invulnerable && Math.floor(world.invuln * 14) % 2 === 0) return;
-  drawSerpentBody(ctx, world, gesture, t, !quiet && world.hurtFlash > 0.6);
+  drawSerpentBody(ctx, world, gesture, t, !quiet && world.hurtFlash > 0.6, quiet);
 }
 
-function drawSerpentBody(ctx: CanvasRenderingContext2D, world: World, gesture: GestureView, t: number, hurt: boolean): void {
+function drawSerpentBody(ctx: CanvasRenderingContext2D, world: World, gesture: GestureView, t: number, hurt: boolean, quiet = false): void {
   const s = world.snake;
   const segs = s.segments;
   const radii = segs.map((_, i) => Math.max(2, Math.round(s.segmentRadius(i) / P)));
@@ -1204,6 +1258,8 @@ function drawSerpentBody(ctx: CanvasRenderingContext2D, world: World, gesture: G
     const style: SegmentStyle = hurt ? 'hurt' : i % 4 === 1 ? 'stripe' : 'body';
     blit(ctx, segmentFill(radii[i], style, world.wizard), segs[i].x / P, segs[i].y / P);
   }
+
+  drawMutationScales(ctx, world, radii, t, quiet);
 
   // Magic sparkles along the body grow with spell power.
   const power = clamp((world.upgrades.potency + world.level * 0.3) / 8, 0, 1);
@@ -2435,6 +2491,55 @@ export function drawGroundFx(ctx: CanvasRenderingContext2D, world: World, t: num
       const frame = Math.floor(t * 10 + g.x) % FLAME_FRAMES;
       blit(ctx, flame(frame), x - R * 0.3, y - 2);
       if (R > 8) blit(ctx, flame((frame + 2) % FLAME_FRAMES), x + R * 0.35, y + 1);
+    }
+  }
+}
+
+/**
+ * Venom Trail's puddles: a sickly violet slick with one ragged green outline round the whole trail
+ * (overlapping puddles merge, so only the outer edge of the union gets a rim), bubbles popping on it,
+ * thinning out as the puddles fade. `quiet` (reduced flashing) holds the bubbles still.
+ */
+export function drawPuddles(ctx: CanvasRenderingContext2D, world: World, t: number, quiet: boolean): void {
+  // The puddles in view, in art pixels, with how far each has faded.
+  const seen: { x: number; y: number; r: number; fade: number; src: Puddle }[] = [];
+  for (const p of world.puddles) {
+    const x = Math.round(p.x / P);
+    const y = Math.round(p.y / P);
+    const R = Math.max(3, Math.round(p.r / P));
+    if (!visible(x, y, R + 3)) continue;
+    const grow = clamp(p.t / 0.2, 0, 1);
+    seen.push({ x, y, r: Math.max(2, Math.round(R * (0.7 + 0.3 * grow))), fade: clamp((p.life - p.t) / (p.life * 0.4), 0, 1), src: p });
+  }
+  // First every pool's fill, then the rims, so no rim is painted over by a neighbour's fill.
+  for (const q of seen) {
+    withArenaClip(ctx, () => {
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, q.r, 0, TAU);
+      ctx.fillStyle = ditherPattern(ctx, PX.purple1, q.fade > 0.6 ? 0.55 : q.fade > 0.25 ? 0.3 : 0.15);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, Math.max(1, q.r - 2), 0, TAU);
+      ctx.fillStyle = ditherPattern(ctx, PX.green0, q.fade > 0.6 ? 0.3 : 0.12);
+      ctx.fill();
+    });
+  }
+  for (const q of seen) {
+    const near = seen.filter((o) => o !== q && Math.hypot(o.x - q.x, o.y - q.y) < o.r + q.r);
+    const inside = (X: number, Y: number) => near.some((o) => Math.hypot(X - o.x, Y - o.y) < o.r - 0.5);
+    pixels(ctx, circlePixels(q.x, q.y, q.r, (X, Y) => inArena(X, Y) && Math.hypot(X - q.x, Y - q.y) > q.r - 1.2 && bayer(X, Y) < 0.55 * q.fade + 0.1 && !inside(X, Y)), PX.green1);
+  }
+  // Bubbles that rise and pop.
+  const tick = quiet ? 0 : Math.floor(t * 3);
+  for (const q of seen) {
+    if (q.fade <= 0.3) continue;
+    for (let i = 0; i < 3; i++) {
+      const a = hash(i + Math.floor(q.src.x), Math.floor(q.src.y)) * TAU;
+      const d = hash(i + 5 + tick, Math.floor(q.src.x)) * q.r * 0.65;
+      const bx = q.x + Math.cos(a) * d;
+      const by = q.y + Math.sin(a) * d;
+      px(ctx, bx, by, PX.green2);
+      if (!quiet && (Math.floor(t * 6) + i) % 3 === 0) px(ctx, bx + 1, by - 1, PX.green3);
     }
   }
 }

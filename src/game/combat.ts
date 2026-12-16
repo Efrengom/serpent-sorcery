@@ -4,6 +4,7 @@ import { beginFinale, finaleDue, winRun } from './finale';
 import { addShake, burst, floater, hitStop } from './effects';
 import { spawnEnemy } from './enemies';
 import { clamp, dist2, TAU } from './math';
+import { mirrorShot } from './mutations';
 import { COLORS } from './palette';
 import { hurtKey, type DamageSource, type HurtSource } from './recap';
 import { hasRelic, onRelicKill, phoenixRise, RELIC_TUNING, relicShare, ringBell, sacrifice } from './relics';
@@ -44,6 +45,8 @@ export function damageEnemy(
   knockY = 0,
   hitX = e.x,
   hitY = e.y,
+  /** A damage-over-time tick: no hit sound, fewer sparks and a small number in `color`. */
+  quiet = false,
 ): void {
   // Nothing reaches a foe under the floor.
   if (e.dead || e.hidden) return;
@@ -66,7 +69,7 @@ export function damageEnemy(
   // Absolute Zero: what it froze shatters easily.
   amount *= zeroBrittle(world, e);
   // Empower (a buff) strengthens every spell, on top of a clean cast's bonus.
-  if (world.buffs.empower > 0 && spell !== 'constrict' && spell !== 'hazard') amount *= BUFFS.empower.damage;
+  if (world.buffs.empower > 0 && spell !== 'constrict' && spell !== 'hazard' && spell !== 'barbs' && spell !== 'venom') amount *= BUFFS.empower.damage;
   const stats = world.recap.spells[spell];
   if (e.shield > 0) {
     // A shielded elite's barrier soaks damage (and knockback) until it breaks.
@@ -88,19 +91,19 @@ export function damageEnemy(
   const collapses = e.kind === 'rattler' && (spell === 'bolt' || spell === 'lightning');
   if (e.hp > 0 && e.hp - amount <= 0 && !collapses) stats.kills++;
   e.hp -= amount;
-  e.flash = 0.12;
+  e.flash = quiet ? 0.05 : 0.12;
   const arch = ARCHETYPE[e.kind];
   const knockScale = arch === 'boss' ? 0.05 : arch === 'brute' ? 0.4 : arch === 'rival' ? 0.3 : 1;
   e.kx += knockX * knockScale;
   e.ky += knockY * knockScale;
-  burst(world, hitX, hitY, color, 5, 180, { size: 2.5, life: 0.3 });
-  floater(world, hitX + (world.rng() - 0.5) * 12, hitY - e.r, String(Math.round(amount)), '#ffffff', {
-    size: 13,
+  burst(world, hitX, hitY, color, quiet ? 2 : 5, quiet ? 90 : 180, { size: 2.5, life: 0.3 });
+  floater(world, hitX + (world.rng() - 0.5) * 12, hitY - e.r, String(Math.round(amount)), quiet ? color : '#ffffff', {
+    size: quiet ? 11 : 13,
     life: 0.55,
     vy: -70,
     damageNumber: true,
   });
-  world.sfx('hit');
+  if (!quiet) world.sfx('hit');
   if (e.hp <= 0) {
     if (collapses) collapse(world, e);
     else killEnemy(world, e);
@@ -362,7 +365,10 @@ export function updateShots(world: World, dt: number): void {
       remove = true;
     } else {
       const rr = SNAKE.hitRadius + p.r * 0.75;
-      if (dist2(p.x, p.y, s.x, s.y) < rr * rr) {
+      if (dist2(p.x, p.y, s.x, s.y) >= rr * rr) {
+        // Not on the head: Mirror Scales may catch it on the body.
+        if (world.mutations.mirror > 0 && mirrorShot(world, p)) remove = true;
+      } else {
         if (world.ward && world.ward.charges > 0 && world.aspects.ward === 'mirror') {
           // Mirror: the shot comes back as a bolt, and the Ward keeps its charge.
           spawnBolt(world, p.x, p.y, Math.atan2(-p.vy, -p.vx), SPELLS.bolt.damage * world.stats.damageMult, 0, SPELLS.bolt.radius);

@@ -117,6 +117,8 @@ export function enterNextMap(world: World): void {
   world.echoes.length = 0;
   world.blasts.length = 0;
   world.groundFx.length = 0;
+  world.puddles.length = 0;
+  world.puddleFrom = null;
   world.constricts.length = 0;
   world.shatters.length = 0;
   world.stars.length = 0;
