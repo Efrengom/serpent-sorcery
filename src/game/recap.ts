@@ -35,8 +35,11 @@ export interface SpellRecap {
   kills: number;
 }
 
-/** Everything that can damage a foe: the five spells, Constrict, the ultimate, and hazards. */
-export type DamageSource = SpellId | 'constrict' | 'hazard' | 'ultimate';
+/**
+ * Everything that can damage a foe: the spells, Constrict, the ultimate, hazards, the serpent
+ * mutations (barbs, venom, mirror) and the two new spells (sporeburst, fireball).
+ */
+export type DamageSource = SpellId | 'constrict' | 'hazard' | 'ultimate' | 'barbs' | 'venom' | 'mirror' | 'sporeburst' | 'fireball';
 
 /** Per-run statistics shown on the game-over screen. */
 export interface RunRecap {
@@ -54,7 +57,7 @@ export interface RunRecap {
   /** Deepest depth reached (1 before the first boss falls), and the map it was on. */
   depth: number;
   map: string;
-  /** Urns and reliquaries smashed, health restored from pickups, and buffs collected. */
+  /** Urns and reliquaries smashed, health restored (pickups and the garden spring), and buffs collected. */
   breakables: number;
   healed: number;
   buffs: number;
@@ -65,6 +68,8 @@ export interface RunRecap {
   bought: number;
   chests: number;
   rifts: number;
+  /** Living landmarks awakened (landmarks.ts). */
+  landmarks: number;
   /** Foes defeated by kind, bosses by name (for the bestiary). */
   slain: Record<string, number>;
 }
@@ -72,7 +77,21 @@ export interface RunRecap {
 export function emptyRecap(): RunRecap {
   const spell = (): SpellRecap => ({ casts: 0, damage: 0, kills: 0 });
   return {
-    spells: { bolt: spell(), lightning: spell(), nova: spell(), ward: spell(), frost: spell(), constrict: spell(), hazard: spell(), ultimate: spell() },
+    spells: {
+      bolt: spell(),
+      lightning: spell(),
+      nova: spell(),
+      ward: spell(),
+      frost: spell(),
+      constrict: spell(),
+      hazard: spell(),
+      ultimate: spell(),
+      barbs: spell(),
+      venom: spell(),
+      mirror: spell(),
+      sporeburst: spell(),
+      fireball: spell(),
+    },
     casts: { perfect: 0, clean: 0, rough: 0 },
     taken: {},
     killedBy: null,
@@ -88,6 +107,7 @@ export function emptyRecap(): RunRecap {
     bought: 0,
     chests: 0,
     rifts: 0,
+    landmarks: 0,
     slain: {},
   };
 }

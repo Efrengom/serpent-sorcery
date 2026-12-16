@@ -1,4 +1,4 @@
-import { ARCHETYPE, DESCENT, ENEMIES, PIXEL_ART, SNAKE, type BossId } from '../config';
+import { ARCHETYPE, DESCENT, ENEMIES, LANDMARKS, PIXEL_ART, SNAKE, type BossId } from '../config';
 import { hash2 } from '../hash';
 import { aimLines, attackLane, blastInFlight, blastProgress, flameCone, windup } from '../telegraph';
 import { castRay, clearanceAt, edgeNoise, solidBounds, solidDistance } from '../terrain';
@@ -9,6 +9,7 @@ import type { PlayArea } from '../snake';
 import { stormAngle, ULTIMATES } from '../ultimates';
 import { WIZARDS } from '../wizards';
 import { FINALE } from '../finale';
+import { landmarkWait, springLevel, type Living } from '../landmarks';
 import { SITE_INFO, SITES } from '../sites';
 import type { Blast, BuffId, Enemy, GestureView, GroundFx, PickupKind, World } from '../world';
 import { BUFF_INFO, HEAL_COLOR } from '../breakables';
@@ -1005,7 +1006,7 @@ export function drawWarningMarks(ctx: CanvasRenderingContext2D, world: World): v
   }
 }
 
-/** Elite auras, the frosty dither on chilled foes and the ice block around frozen ones. */
+/** Elite auras, poison bubbles and flames, the frosty dither on chilled foes and the ice block around frozen ones. */
 function drawEnemyStatus(ctx: CanvasRenderingContext2D, e: Enemy, time: number): void {
   const x = e.x / P;
   const y = e.y / P;
@@ -1055,6 +1056,24 @@ function drawEnemyStatus(ctx: CanvasRenderingContext2D, e: Enemy, time: number):
     for (let i = 0; i < 3; i++) {
       const a = time * 5 + (i / 3) * TAU;
       px(ctx, x + Math.cos(a) * (R + 2), y - R - 3 + Math.sin(a) * 2, PX.crackHot);
+    }
+  }
+  if (e.poison) {
+    // Poisoned: green bubbles rising off it.
+    for (let i = 0; i < 3; i++) {
+      const k = (time * 0.9 + i / 3) % 1;
+      const bx = x + Math.sin(i * 2.4 + time * 2) * R * 0.6;
+      px(ctx, bx, y - R * 0.2 - k * (R + 6), k < 0.7 ? PX.green1 : PX.green2);
+    }
+  }
+  if (e.burning) {
+    // Burning: flames licking up round it.
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * TAU + 0.4;
+      const fx = x + Math.cos(a) * R * 0.7;
+      const fy = y + Math.sin(a) * R * 0.5 - R * 0.3;
+      const h = 2 + Math.round(1.5 + 1.5 * Math.sin(time * 14 + i * 1.7));
+      for (let j = 0; j < h; j++) px(ctx, fx, fy - j, j === h - 1 ? PX.flame1 : PX.flame0);
     }
   }
   if (e.frozen > 0) {
@@ -2909,6 +2928,346 @@ export function drawSites(ctx: CanvasRenderingContext2D, world: World, t: number
     else if (s.kind === 'rift') drawRift(ctx, x, y, t, quiet, live || world.rift?.siteId === s.id, s.id);
     else if (s.kind === 'chest') drawChest(ctx, x, y, t, quiet, live);
     else drawMerchant(ctx, x, y, t, quiet, s.id);
+  }
+}
+
+// ---------------------------------------------------------------- living landmarks
+
+/** A zone's pixels on a sparse jittered grid (art x, y, and a fixed hash each), found once per landmark; stone and solids' footprints left out. */
+const zoneCache = new WeakMap<Living, number[]>();
+function zoneDots(world: World, l: Living, step: number): number[] {
+  let dots = zoneCache.get(l);
+  if (dots) return dots;
+  dots = [];
+  for (const z of l.zone) {
+    const b = solidBounds(z);
+    for (let Y = Math.floor(b.y0 / P / step) * step; Y <= b.y1 / P; Y += step) {
+      for (let X = Math.floor(b.x0 / P / step) * step; X <= b.x1 / P; X += step) {
+        const x = X + Math.floor(hash(X, Y) * step);
+        const y = Y + Math.floor(hash(Y, X + 3) * step);
+        if (solidDistance(z, x * P, y * P) > -10 || clearanceAt(world.map.index, x * P, y * P) < 22) continue;
+        dots.push(x, y, hash(x, y + 9));
+      }
+    }
+  }
+  zoneCache.set(l, dots);
+  return dots;
+}
+
+/** Twinkles over a zone: a share (`density`) of its pixels lit at a time, in two colours. */
+function twinkle(ctx: CanvasRenderingContext2D, dots: number[], t: number, quiet: boolean, density: number, a: string, b: string): void {
+  const la: number[] = [];
+  const lb: number[] = [];
+  for (let i = 0; i < dots.length; i += 3) {
+    const X = dots[i];
+    const Y = dots[i + 1];
+    if (!visible(X, Y, 2)) continue;
+    const h = dots[i + 2];
+    if (((h * 7 + (quiet ? 0 : t * 0.7)) % 1) >= density) continue;
+    (h > 0.55 ? la : lb).push(X, Y);
+  }
+  pixels(ctx, lb, b);
+  pixels(ctx, la, a);
+}
+
+/** A rune ring: `fill` of it (clockwise from the top) lit and solid, the rest a dim dither. */
+function runeRing(ctx: CanvasRenderingContext2D, x: number, y: number, R: number, fill: number, lit: string, dim: string): void {
+  const turn = (X: number, Y: number) => (((Math.atan2(Y - y, X - x) + Math.PI / 2) % TAU) + TAU) % TAU / TAU;
+  pixels(ctx, circlePixels(x, y, R, (X, Y) => turn(X, Y) <= fill), lit);
+  if (fill < 1) pixels(ctx, circlePixels(x, y, R, (X, Y) => turn(X, Y) > fill && bayer(X, Y) < 0.5), dim);
+}
+
+/** The outline of an axis-aligned box in art pixels, marching dashes if `spin` moves. */
+function boxDashes(x0: number, y0: number, x1: number, y1: number, spin: number): number[] {
+  const out: number[] = [];
+  let n = 0;
+  const dash = (X: number, Y: number) => {
+    if (Math.floor((n++ + spin) / 4) % 2 === 0) out.push(X, Y);
+  };
+  for (let X = x0; X < x1; X++) dash(X, y0);
+  for (let Y = y0; Y < y1; Y++) dash(x1, Y);
+  for (let X = x1; X > x0; X--) dash(X, y1);
+  for (let Y = y1; Y > y0; Y--) dash(x0, Y);
+  return out;
+}
+
+/** The lake's cracks spreading from where the head cast, as far along as `k` (0 to 1): the pixels of the lines and of their tips. */
+function lakeCracks(l: Living, k: number): { lines: number[]; tips: number[] } {
+  const ox = Math.round(l.at.x / P);
+  const oy = Math.round(l.at.y / P);
+  const lines: number[] = [];
+  const tips: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU + hash(i, 4) * 0.5;
+    const len = (120 + 150 * hash(i, 6)) * k;
+    let X = ox;
+    let Y = oy;
+    for (let s = 0; s < len; s += 2) {
+      const aa = a + (hash(s, i) - 0.5) * 0.9;
+      X += Math.cos(aa) * 2;
+      Y += Math.sin(aa) * 2;
+      lines.push(Math.round(X), Math.round(Y));
+    }
+    tips.push(Math.round(X), Math.round(Y));
+  }
+  return { lines, tips };
+}
+
+/**
+ * The living landmarks' tells, in pixels: the spring's glow dimming as it drains, the cracked
+ * pillar and the floor marked while the roof comes down, the grotto's ring (lit while attuned, a
+ * counting arc while it recharges), the pool's shimmer, the bell's rune ring filling, the lake's
+ * cracks, the anvil's heat and reach, and the spires' focusing glass.
+ */
+export function drawLandmarks(ctx: CanvasRenderingContext2D, world: World, t: number, quiet: boolean): void {
+  for (const l of world.living) {
+    const x = Math.round(l.x / P);
+    const y = Math.round(l.y / P);
+    const pulse = quiet ? 1 : 0.5 + 0.5 * Math.sin(t * 3);
+    if (l.kind === 'garden') {
+      const level = springLevel(l);
+      const near = l.zone.some((z) => {
+        const b = solidBounds(z);
+        return visible((b.x0 + b.x1) / 2 / P, (b.y0 + b.y1) / 2 / P, Math.max(b.x1 - b.x0, b.y1 - b.y0) / 2 / P + 10);
+      });
+      if (!near) continue;
+      // Glints on the water, thinning as the spring drains; run dry, only a few cold ones.
+      twinkle(ctx, zoneDots(world, l, 3), t, quiet, l.spent ? 0.03 : 0.04 + 0.2 * level, l.spent ? PX.ice1 : PX.cyan3, l.spent ? PX.ice0 : PX.cyan2);
+      // A gauge round the first pool of water: the share of the spring still full.
+      const pool = l.zone.find((z) => z.shape === 'circle');
+      if (pool && pool.shape === 'circle') runeRing(ctx, Math.round(pool.x / P), Math.round(pool.y / P), Math.round((pool.r - 14) / P), level, l.spent ? PX.ice1 : PX.cyan2, PX.ice0);
+    } else if (l.kind === 'hall' && l.prop && l.prop.shape === 'circle') {
+      const px0 = Math.round(l.prop.x / P);
+      const py0 = Math.round(l.prop.y / P);
+      const h = solidHeight(l.prop as Solid);
+      if (!visible(px0, py0 - h / 2, 30 + h)) continue;
+      const floor = solidBounds(l.zone[0]);
+      const k = l.working ? clamp(l.t / LANDMARKS.hall.rumble, 0, 1) : 0;
+      // The floor is marked while the roof gives: a dither thickening to the fall, and a dashed edge.
+      if (l.working) {
+        const fx0 = Math.round(floor.x0 / P);
+        const fy0 = Math.round(floor.y0 / P);
+        const fx1 = Math.round(floor.x1 / P);
+        const fy1 = Math.round(floor.y1 / P);
+        const vx0 = Math.max(fx0, VIEW_RECT.x0);
+        const vy0 = Math.max(fy0, VIEW_RECT.y0);
+        const vx1 = Math.min(fx1, VIEW_RECT.x1);
+        const vy1 = Math.min(fy1, VIEW_RECT.y1);
+        withArenaClip(ctx, () => {
+          // A sparse dither over the floor with holes cut for every solid (pillars, rubble) and the height they stand to, so stone is never covered.
+          ctx.beginPath();
+          ctx.rect(vx0, vy0, vx1 - vx0, vy1 - vy0);
+          for (const sd of world.map.solids) {
+            const b = solidBounds(sd);
+            const hh = solidHeight(sd);
+            const hx0 = Math.floor(b.x0 / P) - 1;
+            const hx1 = Math.ceil(b.x1 / P) + 1;
+            const hy0 = Math.floor(b.y0 / P - hh) - 1;
+            const hy1 = Math.ceil(b.y1 / P) + 1;
+            if (hx1 < vx0 || hx0 > vx1 || hy1 < vy0 || hy0 > vy1) continue;
+            ctx.rect(hx0, hy0, hx1 - hx0, hy1 - hy0);
+          }
+          ctx.clip('evenodd');
+          ctx.fillStyle = ditherPattern(ctx, PX.tele, 0.03 + 0.07 * k);
+          ctx.fillRect(vx0, vy0, vx1 - vx0, vy1 - vy0);
+        });
+        // The edge: a dashed line and a dithered band just inside it, thickening as the roof goes.
+        pixels(ctx, boxDashes(fx0, fy0, fx1, fy1, quiet ? 0 : Math.floor(t * 12)), k > 0.6 ? PX.warn3 : PX.warn2);
+        pixels(ctx, boxDashes(fx0 + 1, fy0 + 1, fx1 - 1, fy1 - 1, quiet ? 0 : Math.floor(t * 12) + 2), PX.tele);
+        // Dust specks falling, over open floor only.
+        const specks: number[] = [];
+        for (let i = 0; i < 90; i++) {
+          const X = fx0 + hash(i, 11) * (fx1 - fx0);
+          const Y = fy0 + ((hash(i, 12) * (fy1 - fy0) + (quiet ? 0 : t * (26 + 30 * hash(i, 13)))) % (fy1 - fy0));
+          if (!visible(X, Y, 1) || clearanceAt(world.map.index, X * P, Y * P) < 30) continue;
+          specks.push(Math.round(X), Math.round(Y));
+        }
+        pixels(ctx, specks, PX.bone2);
+      }
+      // A crack climbing the shaft, glowing while it is ready, shaking while it goes, dark when spent.
+      const shake = l.working && !quiet ? (Math.floor(t * 40) % 2) * 2 - 1 : 0;
+      const crack: number[] = [];
+      let cx = px0 + shake;
+      for (let j = 0; j < h - 2; j++) {
+        cx += hash(j, px0) < 0.35 ? -1 : hash(j, px0 + 1) < 0.7 ? 0 : 1;
+        crack.push(cx, py0 - 2 - j);
+        if (j % 7 === 3) crack.push(cx + (hash(j, 5) < 0.5 ? -1 : 1), py0 - 2 - j);
+      }
+      if (l.spent) {
+        pixels(ctx, crack, PX.ink);
+        // The heap where it fell.
+        const rubble: number[] = [];
+        for (let i = 0; i < 26; i++) rubble.push(px0 + Math.round((hash(i, 2) - 0.5) * 22), py0 + Math.round((hash(i, 3) - 0.3) * 8));
+        pixels(ctx, rubble, PX.golem2);
+        pixels(ctx, rubble.filter((_, i) => i % 6 < 2), PX.golem3);
+      } else {
+        // Ready: a wide glowing crack from foot to top, a slow pulse, a halo round it, a little rubble at the foot and a ring marking the pillar.
+        const slow = quiet ? 1 : 0.5 + 0.5 * Math.sin(t * 1.6);
+        const wide = crack.flatMap((v, i) => (i % 2 === 0 ? [v + 1] : [v]));
+        pixels(ctx, circlePixels(px0, py0 - h / 2, Math.round(Math.max(14, h * 0.7)), (X, Y) => bayer(X, Y) < 0.1 + 0.15 * slow), PX.crack);
+        pixels(ctx, wide, PX.crack);
+        pixels(ctx, crack, slow > 0.55 || l.working ? PX.white : PX.crackHot);
+        const heap: number[] = [];
+        for (let i = 0; i < 12; i++) heap.push(px0 + Math.round((hash(i, 2) - 0.5) * 16), py0 + 1 + Math.round(hash(i, 3) * 4));
+        pixels(ctx, heap, PX.golem2);
+        pixels(ctx, heap.filter((_, i) => i % 6 < 2), PX.golem3);
+        if (!l.working) pixels(ctx, circlePixels(px0, py0, Math.round((l.prop.r + 14) / P), (X, Y) => Math.floor(X + Y + (quiet ? 0 : t * 6)) % 3 === 0), PX.crackHot);
+      }
+    } else if (l.kind === 'grotto') {
+      const R = Math.round(l.r / P);
+      if (!visible(x, y, R + 10)) continue;
+      const attuned = l.until > world.time;
+      const wait = landmarkWait(world, l);
+      if (attuned) {
+        // Spinning, lit spores round the rim, and an arc counting the attunement down.
+        const spin = quiet ? 0 : t * 0.6;
+        pixels(ctx, circlePixels(x, y, R, (X, Y) => Math.floor((((Math.atan2(Y - y, X - x) + spin) % TAU) + TAU) / (TAU / 40)) % 2 === 0), PX.spore1);
+        runeRing(ctx, x, y, R - 3, (l.until - world.time) / LANDMARKS.grotto.duration, PX.spore2, PX.spore0);
+        for (let i = 0; i < 8; i++) {
+          const a = (quiet ? 0 : t * 0.4) + (i / 8) * TAU;
+          px(ctx, x + Math.cos(a) * R * 0.9, y + Math.sin(a) * R * 0.9 + (quiet ? 0 : Math.sin(t * 2 + i) * 2), PX.spore2);
+        }
+      } else if (wait > 0) {
+        // Dim, and the ring fills as the grotto recharges.
+        runeRing(ctx, x, y, R, 1 - wait / LANDMARKS.grotto.recharge, PX.spore1, PX.spore0);
+      } else {
+        pixels(ctx, circlePixels(x, y, R, (X, Y) => Math.floor((((Math.atan2(Y - y, X - x)) % TAU) + TAU) / (TAU / 40)) % 2 === 0 && (quiet || pulse > 0.25)), PX.spore2);
+        pixels(ctx, circlePixels(x, y, R * 0.55, (X, Y) => bayer(X, Y) < 0.06 + 0.05 * pulse), PX.spore1);
+      }
+    } else if (l.kind === 'pool') {
+      const b = solidBounds(l.zone[0]);
+      if (!visible((b.x0 + b.x1) / 2 / P, (b.y0 + b.y1) / 2 / P, (b.x1 - b.x0) / 2 / P + 10)) continue;
+      // Ready: it shimmers, and a ring marks its edge. Taken: dim and still.
+      const poolDots = zoneDots(world, l, 3);
+      if (l.spent) {
+        // Taken: the water goes dark and still.
+        const dim: number[] = [];
+        for (let i = 0; i < poolDots.length; i += 3) if (visible(poolDots[i], poolDots[i + 1], 2) && poolDots[i + 2] < 0.45) dim.push(poolDots[i], poolDots[i + 1]);
+        pixels(ctx, dim, PX.ink);
+        twinkle(ctx, poolDots, t, quiet, 0.01, PX.teal0, PX.teal0);
+      } else {
+        // Ready: a gentle shimmer across the whole pool.
+        twinkle(ctx, poolDots, t, quiet, 0.2 + 0.1 * pulse, PX.mush, PX.teal3);
+      }
+      if (!l.spent && l.zone[0].shape === 'circle') {
+        const z = l.zone[0];
+        const spin = quiet ? 0 : t * 0.5;
+        const zx = Math.round(z.x / P);
+        const zy = Math.round(z.y / P);
+        pixels(ctx, circlePixels(zx, zy, Math.round((z.r - 6) / P), (X, Y) => Math.floor((((Math.atan2(Y - zy, X - zx) + spin) % TAU) + TAU) / (TAU / 32)) % 2 === 0), PX.mush);
+      }
+    } else if (l.kind === 'bellcourt') {
+      const R = Math.round(l.r / P) + 4;
+      if (!visible(x, y, R + 6)) continue;
+      const wait = landmarkWait(world, l);
+      if (wait > 0) {
+        runeRing(ctx, x, y, R, 1 - wait / LANDMARKS.bell.recharge, PX.ice2, PX.ice0);
+      } else {
+        // Ready: a whole ring of runes, each lit in turn, and a glint at the bell's heart.
+        const spin = quiet ? 0 : t * 1.2;
+        pixels(ctx, circlePixels(x, y, R, (X, Y) => Math.floor((((Math.atan2(Y - y, X - x) + spin) % TAU) + TAU) / (TAU / 24)) % 2 === 0), PX.ice3);
+        pixels(ctx, circlePixels(x, y, R - 3, (X, Y) => bayer(X, Y) < 0.14 + 0.1 * pulse), PX.cyan2);
+        px(ctx, x, y - 1, PX.white, 1, 3);
+        px(ctx, x - 1, y, PX.white, 3, 1);
+      }
+    } else if (l.kind === 'lake') {
+      const near = l.zone.some((z) => {
+        const b = solidBounds(z);
+        return visible((b.x0 + b.x1) / 2 / P, (b.y0 + b.y1) / 2 / P, Math.max(b.x1 - b.x0, b.y1 - b.y0) / 2 / P + 10);
+      });
+      if (!near) continue;
+      const wait = landmarkWait(world, l);
+      const dots = zoneDots(world, l, 3);
+      if (l.working) {
+        // Cracks spreading from where you cast, brightest at the tips.
+        const k = clamp(l.t / LANDMARKS.lake.crack, 0, 1);
+        const cr = lakeCracks(l, k);
+        withArenaClip(ctx, () => {
+          pixels(ctx, cr.lines, k > 0.8 && !quiet && Math.floor(t * 14) % 2 === 0 ? PX.white : PX.ice3);
+          pixels(ctx, cr.tips, PX.white);
+        });
+        twinkle(ctx, dots, t, quiet, 0.12 + 0.2 * k, PX.white, PX.ice2);
+        // Faint dark seams open under the ice as it gives.
+        pixels(ctx, cr.lines.filter((_, i) => i % 8 < 2), PX.ice0);
+      } else if (world.time - l.shatterAt < 1.4) {
+        // The moment it shatters: cracks blaze across the whole lake, shards fly out, and dark water opens under each foe it caught.
+        const k = clamp((world.time - l.shatterAt) / 1.4, 0, 1);
+        const cr = lakeCracks(l, 1);
+        withArenaClip(ctx, () => {
+          pixels(ctx, cr.lines, k < 0.3 && !quiet ? PX.white : PX.ice3);
+          if (k < 0.6) pixels(ctx, cr.lines.map((v, i) => (i % 2 === 0 ? v + 1 : v)), PX.ice2);
+          const shards: number[] = [];
+          const centres = l.zone.map((z) => solidBounds(z)).map((b) => ({ x: (b.x0 + b.x1) / 2 / P, y: (b.y0 + b.y1) / 2 / P }));
+          for (const c of [...centres, ...l.hits.map((h) => ({ x: h.x / P, y: h.y / P }))]) {
+            for (let i = 0; i < 9; i++) {
+              const a = (i / 9) * TAU + hash(i, c.x) * 0.6;
+              const d = (6 + k * 46 * (0.5 + hash(i, 8))) * (1 - 0.3 * k);
+              shards.push(Math.round(c.x + Math.cos(a) * d), Math.round(c.y + Math.sin(a) * d), Math.round(c.x + Math.cos(a) * d * 0.8), Math.round(c.y + Math.sin(a) * d * 0.8));
+            }
+          }
+          pixels(ctx, shards, k < 0.5 ? PX.white : PX.ice3);
+          for (const h of l.hits) {
+            const rr = Math.round(14 * (1 - k * 0.5));
+            disc(ctx, Math.round(h.x / P), Math.round(h.y / P), rr, PX.ice0);
+            pixels(ctx, circlePixels(h.x / P, h.y / P, rr + 1, (X, Y) => bayer(X, Y) < 0.7), PX.ice2);
+          }
+        });
+      } else if (wait > 0) {
+        // Open, dark water that refreezes: the dither thins as the lake sets again.
+        const left = wait / LANDMARKS.lake.recharge;
+        const dark: number[] = [];
+        for (let i = 0; i < dots.length; i += 3) {
+          if (visible(dots[i], dots[i + 1], 2) && dots[i + 2] < left * 0.5) dark.push(dots[i], dots[i + 1]);
+        }
+        pixels(ctx, dark, PX.ice0);
+        twinkle(ctx, dots, t, quiet, 0.02, PX.ice2, PX.ice1);
+      } else {
+        // Ready: frost glinting across the ice.
+        twinkle(ctx, dots, t, quiet, 0.06 + 0.04 * pulse, PX.white, PX.ice3);
+      }
+    } else if (l.kind === 'forge' && l.prop && l.prop.shape === 'rect') {
+      const a = l.prop;
+      const x0 = Math.round(a.x0 / P);
+      const y0 = Math.round(a.y0 / P);
+      const x1 = Math.round(a.x1 / P);
+      const y1 = Math.round(a.y1 / P);
+      if (!visible((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + 70)) continue;
+      if (l.spent) {
+        // Cooled: a dull bloom, no embers, and no ring.
+        pixels(ctx, [x0 + 2, y0 + 1, x1 - 3, y0 + 1, (x0 + x1) >> 1, y0], PX.golem2);
+        continue;
+      }
+      // Ready: a dashed ring at the reach, the anvil glowing and embers rising off it.
+      const reach = Math.round(LANDMARKS.forge.reach / P);
+      pixels(ctx, boxDashes(x0 - reach, y0 - reach, x1 + reach, y1 + reach, quiet ? 0 : Math.floor(t * 6)), PX.flame0);
+      pixels(ctx, circlePixels((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + 3, (X, Y) => bayer(X, Y) < 0.1 + 0.12 * pulse), PX.flame1);
+      for (let i = 0; i < 7; i++) {
+        const k = quiet ? hash(i, 1) : (t * 0.5 + hash(i, 1)) % 1;
+        px(ctx, x0 + hash(i, 2) * (x1 - x0), y0 - k * 22, k < 0.5 ? PX.flame2 : PX.flame0);
+      }
+    } else if (l.kind === 'spires' && l.box) {
+      const b = l.box;
+      const x0 = Math.round(b.x0 / P);
+      const y0 = Math.round(b.y0 / P);
+      const x1 = Math.round(b.x1 / P);
+      const y1 = Math.round(b.y1 / P);
+      if (!visible((x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2 + 30)) continue;
+      const on = l.inside;
+      // The glass's edge: faint while you are outside, lit and marching while you are among them.
+      pixels(ctx, boxDashes(x0, y0, x1, y1, on && !quiet ? Math.floor(t * 10) : 0), on ? PX.purple3 : PX.purple1);
+      // A glint on each spire's tip, gold while the glass is focusing you.
+      for (const s of world.map.solids) {
+        if (s.name !== 'spire' || s.shape !== 'circle' || s.x < b.x0 || s.x > b.x1 || s.y < b.y0 || s.y > b.y1) continue;
+        const sx = Math.round(s.x / P);
+        const sy = Math.round(s.y / P) - Math.round(solidHeight(s));
+        const on2 = on || (quiet ? true : (t * 0.8 + hash(sx, sy)) % 1 < 0.3);
+        if (!on2) continue;
+        const c = on ? PX.gold2 : PX.purple3;
+        px(ctx, sx, sy - 1, c, 1, 3);
+        px(ctx, sx - 1, sy, c, 3, 1);
+        if (on) px(ctx, sx, sy, PX.white);
+      }
+    }
   }
 }
 

@@ -8,6 +8,7 @@ import { angleDiff, clamp, dist, dist2, TAU, type Vec } from './math';
 import { COLORS } from './palette';
 import { castRay, clearanceAt, clearPath, pushOut } from './terrain';
 import { zeroSlow } from './ultimates';
+import { bellSlow, strikeStone } from './landmarks';
 import type { Breakable, Enemy, World } from './world';
 
 export const SIGIL_TO_SPELL: Record<SigilKind, SpellId> = {
@@ -587,7 +588,7 @@ export function updateFrost(world: World, dt: number): void {
  * slow it (bosses resist), and Glacier freezes it solid for a moment.
  */
 export function enemyTimeScale(world: World, e: Enemy, dt: number): number {
-  let scale = world.effects.enemyTimeScale * (e.elite === 'swift' ? ELITE_SWIFT_SCALE : 1) * zeroSlow(world, e);
+  let scale = world.effects.enemyTimeScale * (e.elite === 'swift' ? ELITE_SWIFT_SCALE : 1) * zeroSlow(world, e) * bellSlow(world, e);
   const field = frostAt(world, e.x, e.y, e.r * 0.5);
   // Rimeshot's chill slows a foe as a field would.
   const chilled = field !== null || e.chillUntil > world.time;
@@ -625,6 +626,7 @@ export function updateBolts(world: World, dt: number): void {
     let remove = b.life <= 0;
     if (clearanceAt(world.map.index, b.x, b.y) < b.r * 0.5) {
       burst(world, b.x, b.y, COLORS.bolt, 6, 160, { size: 2.5, life: 0.25 });
+      strikeStone(world, b.x, b.y);
       remove = true;
     }
     if (!remove) {

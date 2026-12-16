@@ -42,6 +42,7 @@ import {
   drawDescent,
   drawFinale,
   drawSites,
+  drawLandmarks,
   drawGroundFx,
   drawHazards,
   setDrawBounds,
@@ -287,6 +288,7 @@ export class Renderer {
     drawDescent(low, world, realTime, quiet);
     drawFinale(low, world, realTime, quiet);
     drawSites(low, world, realTime, quiet);
+    drawLandmarks(low, world, realTime, quiet);
     drawFrostFields(low, world, realTime);
     drawPortals(low, world, realTime);
     drawCrystals(low, world);

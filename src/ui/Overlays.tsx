@@ -235,11 +235,11 @@ export function SitePanel({ offer, onChoose }: { offer: SiteOffer; onChoose(choi
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [armed, choices, onChoose]);
-  const color = SITE_INFO[offer.kind].color;
+  const color = offer.kind === 'forge' ? '#ffb35c' : SITE_INFO[offer.kind].color;
   return (
     <div className={`overlay site-offer ${offer.kind}`}>
       <div className="overlay-inner wide">
-        <p className="eyebrow">{offer.kind === 'shrine' ? 'Old magic hums in the stone' : `Your purse: ${offer.shards} shards this run`}</p>
+        <p className="eyebrow">{offer.kind === 'shrine' ? 'Old magic hums in the stone' : offer.kind === 'forge' ? 'The anvil is still warm' : `Your purse: ${offer.shards} shards this run`}</p>
         <h2 className="overlay-title gold">{offer.title}</h2>
         <p className="overlay-sub">{offer.sub}</p>
         <div className={`cards${armed ? ' armed' : ''}`} style={{ '--cols': choices.length } as CSSProperties}>
@@ -393,7 +393,8 @@ function RunRecapView({ recap, ultimate }: { recap: RunRecap; ultimate: string }
     recap.elitesSlain > 0 && `${recap.elitesSlain} ${recap.elitesSlain === 1 ? 'elite' : 'elites'} slain`,
     recap.breakables > 0 && `${recap.breakables} ${recap.breakables === 1 ? 'container' : 'containers'} smashed`,
     recap.spells.hazard.kills > 0 && `${recap.spells.hazard.kills} ${recap.spells.hazard.kills === 1 ? 'foe' : 'foes'} fell to lava and fire`,
-    recap.healed > 0 && `${Math.round(recap.healed)} health from pickups`,
+    recap.healed > 0 && `${Math.round(recap.healed)} health restored`,
+    recap.landmarks > 0 && `${recap.landmarks} ${recap.landmarks === 1 ? 'landmark' : 'landmarks'} awakened`,
     recap.buffs > 0 && `${recap.buffs} ${recap.buffs === 1 ? 'buff' : 'buffs'} collected`,
   ].filter(Boolean);
   return (

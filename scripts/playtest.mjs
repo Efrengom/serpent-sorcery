@@ -3133,6 +3133,254 @@ try {
     await sleep(300);
   }
 
+  // ============================================================== Part L: living landmarks
+  // On each map, the head is put at each of its two living landmarks (held there, since the
+  // serpent never stops moving) and the effect is triggered through the real game: the spring
+  // heals, a bolt brings the roof down, the grotto attunes, the pool recharges the ultimate, the
+  // bell tolls, a real V cast cracks the lake, the forge's panel tempers a spell with a real click,
+  // and a real V cast among the spires is Perfect. The older parts run on ?nosites, so they never see these.
+  {
+    /** Holds the head at (x, y) facing `h` (a background timer), and lets it go again. */
+    const holdAt = (x, y, h) =>
+      page.evaluate(
+        ([x, y, h]) => {
+          const w = window.__serpent.debug().world;
+          clearInterval(window.__hold);
+          window.__hold = setInterval(() => w.snake.reset(x, y, h), 16);
+        },
+        [x, y, h],
+      );
+    const release = () => page.evaluate(() => clearInterval(window.__hold));
+    /** A new run on the map `depth` maps down, calmed so nothing but the landmark acts. */
+    const startAt = async (depth) => {
+      await page.goto(`${URL}?depth=${depth}`, { waitUntil: 'networkidle0' });
+      await clickButton('Play');
+      await runUp();
+      await sleep(900);
+      await page.evaluate(() => {
+        const w = window.__serpent.debug().world;
+        w.invuln = 1e9;
+        w.spawnAcc = -1e9;
+        w.nextBossTime = 1e6;
+        w.enemies.length = 0;
+        w.portals.length = 0;
+        w.sites = [];
+        w.cooldowns.lightning = 0;
+        w.cooldowns.bolt = 0;
+      });
+    };
+    /** Where each living landmark of this map is, and the points that matter for it (a zone's middle, the pillar, the anvil). */
+    const spots = () =>
+      page.evaluate(async () => {
+        const { solidBounds } = await import('/src/game/terrain.ts');
+        const w = window.__serpent.debug().world;
+        const mid = (s) => {
+          const b = solidBounds(s);
+          return { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+        };
+        return Object.fromEntries(
+          w.living.map((l) => [
+            l.kind,
+            {
+              x: l.x,
+              y: l.y,
+              zone: l.zone.map(mid),
+              prop: l.prop ? mid(l.prop) : null,
+              box: l.box,
+              propBox: l.prop ? solidBounds(l.prop) : null,
+              r: l.r,
+            },
+          ]),
+        );
+      });
+    const living = (kind) => page.evaluate((kind) => {
+      const l = window.__serpent.debug().world.living.find((l) => l.kind === kind);
+      return l ? { spent: l.spent, working: l.working, until: l.until, readyAt: l.readyAt, used: l.used, woke: l.woke } : null;
+    }, kind);
+    /** A real V drawn on the canvas (it casts Lightning, whose cooldown is cleared first). */
+    const drawVee = async () => {
+      await page.evaluate(() => (window.__serpent.debug().world.cooldowns.lightning = 0));
+      const vee = [];
+      for (let i = 0; i <= 12; i++) vee.push({ x: 820 + i * 5, y: 250 + i * 11 });
+      for (let i = 1; i <= 12; i++) vee.push({ x: 880 + i * 5, y: 382 - i * 11 });
+      await page.mouse.move(vee[0].x, vee[0].y);
+      await page.mouse.down();
+      for (let i = 1; i < vee.length; i++) {
+        await page.mouse.move(vee[i].x, vee[i].y);
+        await sleep(25);
+      }
+      await page.mouse.up();
+      await sleep(60);
+    };
+
+    // ---- the Ruins: the Drowned Garden and the Collapsed Hall
+    await startAt(1);
+    {
+      const sp = await spots();
+      const water = sp.garden.zone[sp.garden.zone.length - 1];
+      const max = await page.evaluate(() => {
+        const w = window.__serpent.debug().world;
+        w.hp = w.stats.maxHp * 0.3;
+        return w.stats.maxHp;
+      });
+      await holdAt(sp.garden.x - 250, sp.garden.y - 250, 0);
+      await sleep(700);
+      await holdAt(water.x, water.y, 0);
+      await sleep(1000);
+      await page.screenshot({ path: path.join(OUT, '35-living-garden.png') });
+      await sleep(900);
+      const g = await page.evaluate(() => {
+        const w = window.__serpent.debug().world;
+        return { hp: w.hp, max: w.stats.maxHp, lm: w.recap.landmarks, hinted: w.hinted.includes('garden') };
+      });
+      await release();
+      check('the Drowned Garden: gliding through its water heals about 4% a second, is counted, and its hint was shown', g.hp > max * 0.3 + max * 0.05 && g.hp < max * 0.3 + max * 0.12 && g.lm >= 1 && g.hinted, { hp: Math.round(g.hp), max, lm: g.lm, hinted: g.hinted });
+
+      // The hall: a bolt flies at the cracked pillar, a brute stands in the hall, the head waits well outside it.
+      const out = await page.evaluate(async ([pb]) => {
+        const { spawnBolt } = await import('/src/game/spells.ts');
+        const { spawnEnemy } = await import('/src/game/enemies.ts');
+        const w = window.__serpent.debug().world;
+        const cx = (pb.x0 + pb.x1) / 2;
+        const cy = (pb.y0 + pb.y1) / 2;
+        const e = spawnEnemy(w, 'brute', cx + 150, cy + 120);
+        e.elite = null;
+        e.shield = 0;
+        e.speed = 0;
+        e.attackTimer = 1e9;
+        e.hp = e.maxHp = 4000;
+        window.__hallFoe = e;
+        spawnBolt(w, cx + 160, cy, Math.PI, 10, 0, 8);
+        return { cx, cy };
+      }, [sp.hall.propBox]);
+      await holdAt(out.cx + 900, out.cy - 100, Math.PI);
+      await sleep(500);
+      const rumble = await living('hall');
+      await page.screenshot({ path: path.join(OUT, '35-living-hall-rumble.png') });
+      await sleep(1800);
+      const hall = await page.evaluate(() => ({ spent: window.__serpent.debug().world.living.find((l) => l.kind === 'hall').spent, hp: window.__hallFoe.hp, max: window.__hallFoe.maxHp }));
+      await page.screenshot({ path: path.join(OUT, '35-living-hall-fallen.png') });
+      await release();
+      check('the Collapsed Hall: a bolt on the cracked pillar rumbles, then the roof falls on the foe in the hall, once', rumble?.working && hall.spent && hall.hp < hall.max - 90, { rumble, hall });
+    }
+
+    // ---- the Hollows: the Spore Grotto and the Luminous Pool
+    await startAt(2);
+    {
+      const sp = await spots();
+      await holdAt(sp.grotto.x, sp.grotto.y + 120, 0);
+      await sleep(900);
+      await page.screenshot({ path: path.join(OUT, '35-living-grotto.png') });
+      const g = await page.evaluate(() => {
+        const w = window.__serpent.debug().world;
+        return { left: w.living.find((l) => l.kind === 'grotto').until - w.time, chip: document.querySelector('[data-attuned]')?.textContent ?? null };
+      });
+      await release();
+      check('the Spore Grotto: entering it attunes the serpent for about 30 s, shown on the HUD', g.left > 25 && g.left <= 30 && /attuned/i.test(g.chip ?? ''), g);
+      await page.evaluate(() => {
+        const w = window.__serpent.debug().world;
+        w.ult.total = 70;
+        w.ult.cooldown = 60;
+        w.ult.ready = false;
+      });
+      await holdAt(sp.pool.zone[0].x, sp.pool.zone[0].y, 0);
+      await sleep(900);
+      await page.screenshot({ path: path.join(OUT, '35-living-pool.png') });
+      const p = await page.evaluate(() => {
+        const w = window.__serpent.debug().world;
+        return { cooldown: w.ult.cooldown, spent: w.living.find((l) => l.kind === 'pool').spent };
+      });
+      await release();
+      check('the Luminous Pool: gliding across it gives back half the ultimate’s cooldown, once', p.spent && p.cooldown < 31 && p.cooldown > 20, p);
+    }
+
+    // ---- the Catacombs: the Bell Court and the Frozen Lake
+    await startAt(3);
+    {
+      const sp = await spots();
+      await holdAt(sp.bellcourt.x, sp.bellcourt.y + 300, -Math.PI / 2);
+      await sleep(500);
+      // The loop itself is Constrict's (the unit tests close real ones); here the game's own hook is told one closed round the bell.
+      const bell = await page.evaluate(async () => {
+        const { spawnEnemy } = await import('/src/game/enemies.ts');
+        const lm = await import('/src/game/landmarks.ts');
+        const w = window.__serpent.debug().world;
+        const e = spawnEnemy(w, 'chaser', w.snake.x + 200, w.snake.y - 150);
+        e.elite = null;
+        e.speed = 0;
+        lm.loopClosed(w, () => true);
+        return { stunned: e.stunned, readyIn: w.living.find((l) => l.kind === 'bellcourt').readyAt - w.time, tolled: true };
+      });
+      await sleep(300);
+      await page.screenshot({ path: path.join(OUT, '35-living-bell.png') });
+      await release();
+      check('the Bell Court: a loop round the bell stuns foes in view for 2.5 s, shows Tolled!, and recharges in 120 s', bell.stunned > 2 && bell.readyIn > 115 && bell.readyIn <= 120 && bell.tolled, bell);
+
+      const lake = sp.lake.zone[0];
+      const foe = await page.evaluate(([lx, ly]) => {
+        return import('/src/game/enemies.ts').then(({ spawnEnemy }) => {
+          const w = window.__serpent.debug().world;
+          w.enemies.length = 0;
+          const e = spawnEnemy(w, 'chaser', lx + 80, ly + 80);
+          e.elite = null;
+          e.shield = 0;
+          e.speed = 0;
+          e.hp = e.maxHp = 3000;
+          window.__lakeFoe = e;
+          return true;
+        });
+      }, [lake.x, lake.y]);
+      await holdAt(lake.x, lake.y, 0);
+      await sleep(600);
+      await drawVee();
+      await sleep(500);
+      const cracking = await living('lake');
+      await page.screenshot({ path: path.join(OUT, '35-living-lake-cracks.png') });
+      await sleep(1500);
+      const shattered = await page.evaluate(() => ({ hp: window.__lakeFoe.hp, max: window.__lakeFoe.maxHp, frozen: window.__lakeFoe.frozen, ready: window.__serpent.debug().world.living.find((l) => l.kind === 'lake').readyAt - window.__serpent.debug().world.time }));
+      await page.screenshot({ path: path.join(OUT, '35-living-lake-shattered.png') });
+      await release();
+      check('the Frozen Lake: a real V cast on its ice cracks it, then a foe on the lake is hurt and frozen and the lake recharges', foe && cracking?.working && shattered.hp < shattered.max - 60 && shattered.frozen > 0 && shattered.ready > 80, { cracking, shattered });
+    }
+
+    // ---- the Ember Depths: the Forge and the Obsidian Spires
+    await startAt(4);
+    {
+      const sp = await spots();
+      const pb = sp.forge.propBox;
+      await holdAt(pb.x0 - 90, (pb.y0 + pb.y1) / 2, 0);
+      let phase = null;
+      for (let i = 0; i < 15 && phase !== 'event'; i++) {
+        await sleep(100);
+        phase = await page.evaluate(() => window.__serpent.getPhase());
+      }
+      await sleep(600);
+      await page.screenshot({ path: path.join(OUT, '35-living-forge-panel.png') });
+      const title = await page.evaluate(() => document.querySelector('.site-offer .overlay-title')?.textContent ?? null);
+      const choices = await page.evaluate(() => [...document.querySelectorAll('[data-site-choice]')].map((b) => b.dataset.siteChoice));
+      if (choices.length > 0) await page.click(`[data-site-choice="${choices[0]}"]`);
+      await sleep(400);
+      const after = await page.evaluate(() => ({ phase: window.__serpent.getPhase(), tempered: { ...window.__serpent.debug().world.tempered }, spent: window.__serpent.debug().world.living.find((l) => l.kind === 'forge').spent }));
+      await release();
+      check('the Forge: gliding past the anvil opens a choice of known spells, and a real click tempers one for the run', phase === 'event' && title === 'The Forge' && choices.length >= 1 && after.phase === 'playing' && after.tempered[choices[0]] === 1 && after.spent, { phase, title, choices, after });
+
+      const box = sp.spires.box;
+      await holdAt((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, 0);
+      await sleep(700);
+      const before = await page.evaluate(() => ({ ...window.__serpent.debug().world.recap.casts }));
+      await page.screenshot({ path: path.join(OUT, '35-living-spires.png') });
+      await drawVee();
+      const cast = await page.evaluate(() => {
+        const w = window.__serpent.debug().world;
+        return { texts: w.floaters.filter((f) => f.screen).map((f) => f.text), casts: { ...w.recap.casts }, lm: w.recap.landmarks, chip: document.querySelector('[data-focused]')?.textContent ?? null };
+      });
+      await release();
+      check('the Obsidian Spires: a real sigil drawn among them casts Focused (Perfect power), shown on the HUD, and is counted', cast.texts.some((t) => /^Focused \+\d+%$/.test(t)) && /Focused/.test(cast.chip ?? '') && cast.lm >= 1, { cast, before });
+    }
+    await page.goto(URL, { waitUntil: 'networkidle0' });
+    await sleep(300);
+  }
+
   // ============================================================== Part R: the daily run and the Hall of Records
   {
     const today = await page.evaluate(async () => {

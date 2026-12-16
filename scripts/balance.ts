@@ -25,6 +25,7 @@ import { updateConstrict } from '../src/game/constrict';
 import { updateDirector, updateEnemies, updatePortals } from '../src/game/enemies';
 import { updateEffects } from '../src/game/effects';
 import { hazardAt, onIce, updateHazards } from '../src/game/hazards';
+import { updateLandmarks } from '../src/game/landmarks';
 import { MAP_ORDER } from '../src/game/maps';
 import { mulberry32 } from '../src/game/math';
 import { applyChoice, rollOffer } from '../src/game/levelup';
@@ -183,6 +184,7 @@ function step(w: World, rng: () => number): void {
   updateShots(w, DT);
   updateContacts(w);
   updateHazards(w, DT);
+  updateLandmarks(w, DT);
   updateCrystals(w, DT);
   updatePickups(w, DT);
   updateBuffs(w, DT);

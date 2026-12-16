@@ -1030,6 +1030,37 @@ export const HAZARDS = {
   fireTrail: { life: 2.5, radius: 34, spacing: 30 },
 };
 
+/** Poison and burning on foes from the serpent's own magic (afflictions.ts): seconds between ticks, and their tint. */
+export const AFFLICTIONS = {
+  tick: 0.5,
+  color: { poison: '#9be04a', burning: '#ff9a3c' },
+};
+
+/**
+ * Living landmarks (landmarks.ts): two on each map that do more than stand there. Healing and
+ * damage are shares of max health or flat blows scaled by spell damage, like an ultimate's.
+ */
+export const LANDMARKS = {
+  /** A one-time hint appears the first time the head comes this close to one. */
+  hintRadius: 450,
+  /** Drowned Garden: heals this share of max health a second while in the water, up to this much a visit. */
+  garden: { rate: 0.04, cap: 0.3 },
+  /** Collapsed Hall: seconds of rumble, then a blow (flat plus a share of a foe's max health) to foes in the hall; a light one to you. */
+  hall: { rumble: 1, damage: 90, share: 0.25, selfDamage: 10 },
+  /** Spore Grotto: seconds attuned, seconds until it can be taken again, the shortest gap between a vent's forced bursts, and the vents' strength then. */
+  grotto: { duration: 30, recharge: 90, ventGap: 2.5, damage: 2 },
+  /** Luminous Pool: the share of the ultimate's full cooldown it gives back. */
+  pool: { share: 0.5 },
+  /** Bell Court: seconds foes in view are stunned, a boss's slow (to this speed) and how long it lasts, and seconds to recharge. */
+  bell: { stun: 2.5, bossSlow: 0.4, slowTime: 2.5, recharge: 120 },
+  /** Frozen Lake: seconds the cracks spread, the blow and the freeze each foe on the ice takes, and seconds to refreeze. */
+  lake: { crack: 1.5, damage: 60, share: 0.2, freeze: 2, recharge: 90 },
+  /** Forge: how close to the anvil opens the choice, and the damage a spell gains for each tempering. */
+  forge: { reach: 130, bonus: 0.2 },
+  /** Obsidian Spires: how far beyond the outer spires still counts as among them. */
+  spires: { margin: 70 },
+};
+
 /** The way down after a boss falls. */
 export const DESCENT = {
   /** Entering this close to the portal descends; after `pullAfter` seconds it pulls you in. */
