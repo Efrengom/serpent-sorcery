@@ -1298,6 +1298,7 @@ kbd {
 }
 
 .rift-status,
+.attune-status,
 .curse-status {
   padding: 4px 12px;
   border-radius: 999px;
@@ -1309,12 +1310,18 @@ kbd {
   white-space: nowrap;
 }
 
+.attune-status {
+  border-color: #d86ae0;
+  color: #f4d0f8;
+}
+
 .curse-status {
   border-color: #c070ff;
   color: #f0c8ff;
 }
 
 .app.pixel .rift-status,
+.app.pixel .attune-status,
 .app.pixel .curse-status {
   border-radius: 0;
   border-width: 3px;

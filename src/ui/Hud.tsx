@@ -196,7 +196,7 @@ export function Hud({ hud, muted, onPause, onToggleMute, onUltimate }: Props) {
       {!hud.boss && hud.bossIncoming !== null && (
         <div className="boss-incoming">Archmage arrives in {Math.ceil(hud.bossIncoming)}s</div>
       )}
-      {(hud.rift || hud.curse > 0) && (
+      {(hud.rift || hud.curse > 0 || hud.attuned > 0 || hud.focused) && (
         <div className="site-status">
           {hud.rift && (
             <span className="rift-status" data-rift>
@@ -204,6 +204,8 @@ export function Hud({ hud, muted, onPause, onToggleMute, onUltimate }: Props) {
             </span>
           )}
           {hud.curse > 0 && <span className="curse-status">Cursed · foes hit harder · {Math.ceil(hud.curse)}s</span>}
+          {hud.attuned > 0 && <span className="attune-status" data-attuned>Spore-attuned · {Math.ceil(hud.attuned)}s left</span>}
+          {hud.focused && <span className="attune-status" data-focused>Focused · every sigil casts Perfect</span>}
         </div>
       )}
     </div>

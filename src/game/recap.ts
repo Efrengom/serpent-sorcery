@@ -57,7 +57,7 @@ export interface RunRecap {
   /** Deepest depth reached (1 before the first boss falls), and the map it was on. */
   depth: number;
   map: string;
-  /** Urns and reliquaries smashed, health restored from pickups, and buffs collected. */
+  /** Urns and reliquaries smashed, health restored (pickups and the garden spring), and buffs collected. */
   breakables: number;
   healed: number;
   buffs: number;
@@ -68,6 +68,8 @@ export interface RunRecap {
   bought: number;
   chests: number;
   rifts: number;
+  /** Living landmarks awakened (landmarks.ts). */
+  landmarks: number;
   /** Foes defeated by kind, bosses by name (for the bestiary). */
   slain: Record<string, number>;
 }
@@ -105,6 +107,7 @@ export function emptyRecap(): RunRecap {
     bought: 0,
     chests: 0,
     rifts: 0,
+    landmarks: 0,
     slain: {},
   };
 }

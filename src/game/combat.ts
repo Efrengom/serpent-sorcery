@@ -3,6 +3,7 @@ import { beginDescent } from './descent';
 import { beginFinale, finaleDue, winRun } from './finale';
 import { addShake, burst, floater, hitStop } from './effects';
 import { spawnEnemy } from './enemies';
+import { temperMult } from './landmarks';
 import { clamp, dist2, TAU } from './math';
 import { mirrorShot } from './mutations';
 import { COLORS } from './palette';
@@ -68,6 +69,8 @@ export function damageEnemy(
   if ((e.elite || e.kind === 'boss') && hasRelic(world, 'huntersMark')) amount *= RELIC_TUNING.markDamage;
   // Absolute Zero: what it froze shatters easily.
   amount *= zeroBrittle(world, e);
+  // Tempered at the Forge: a spell does more for the rest of the run.
+  amount *= temperMult(world, spell);
   // Empower (a buff) strengthens every spell, on top of a clean cast's bonus.
   if (world.buffs.empower > 0 && spell !== 'constrict' && spell !== 'hazard' && spell !== 'barbs' && spell !== 'venom') amount *= BUFFS.empower.damage;
   const stats = world.recap.spells[spell];

@@ -1,4 +1,5 @@
 import { COLORS } from './palette';
+import { landmarkReady, LIVING_INFO } from './landmarks';
 import { SITE_INFO } from './sites';
 import type { MapLayout, Rect } from './maps/types';
 import { createCanvas, hexRgb } from './pixel/bake';
@@ -101,6 +102,8 @@ export class Minimap {
     }
     // Sites still to be used.
     for (const site of world.sites) if (!site.spent) this.dot(ctx, px(site.x), py(site.y), 2.5, SITE_INFO[site.kind].color);
+    // Living landmarks ready to be used.
+    for (const l of world.living) if (landmarkReady(world, l)) this.dot(ctx, px(l.x), py(l.y), 1.5, LIVING_INFO[l.kind].color);
     // The way down, once the boss has fallen.
     if (world.descent) this.dot(ctx, px(world.descent.x), py(world.descent.y), 4, COLORS.nova);
     const boss = world.boss ?? world.portals.find((p) => p.kind === 'boss');

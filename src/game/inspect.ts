@@ -187,7 +187,7 @@ function openMiddle(w: World): Vec {
 
 /** Empties the world of everything a subject or run put in it, leaving the map. */
 function clearWorld(w: World): void {
-  for (const list of [w.enemies, w.portals, w.bolts, w.shots, w.crystals, w.breakables, w.refills, w.pickups, w.novas, w.arcs, w.frostFields, w.beams, w.echoes, w.shatters, w.constricts, w.particles, w.floaters, w.groundFx, w.puddles, w.blasts, w.vents, w.sites, w.stars, w.ultRings])
+  for (const list of [w.enemies, w.portals, w.bolts, w.shots, w.crystals, w.breakables, w.refills, w.pickups, w.novas, w.arcs, w.frostFields, w.beams, w.echoes, w.shatters, w.constricts, w.particles, w.floaters, w.groundFx, w.puddles, w.blasts, w.vents, w.sites, w.stars, w.ultRings, w.living])
     list.length = 0;
   Object.assign(w, {
     ward: null,
@@ -209,6 +209,7 @@ function clearWorld(w: World): void {
     hurtFlash: 0,
     zeroUntil: 0,
     chestCurse: 0,
+    tempered: {},
     aspects: {},
     duos: [],
     mutations: emptyMutations(),

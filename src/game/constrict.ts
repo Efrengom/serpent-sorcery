@@ -2,6 +2,7 @@ import { damageBreakable } from './breakables';
 import { CONSTRICT, HIT_STOP, SNAKE } from './config';
 import { damageEnemy } from './combat';
 import { addShake, burst, floater, hitStop } from './effects';
+import { loopClosed } from './landmarks';
 import { dist, type Vec } from './math';
 import { WIZARDS } from './wizards';
 import type { Breakable, Enemy, World } from './world';
@@ -72,6 +73,8 @@ export function updateConstrict(world: World, dt: number): void {
   const at = closed ? index : nearestD <= CONSTRICT.hintDistance ? nearest : -1;
   if (at < 0) return;
   const loop: Vec[] = [{ x: s.x, y: s.y }, ...segs.slice(0, at + 1)];
+  // The Bell Court's bell is rung by a loop round it, even one with nothing else in it.
+  if (closed) loopClosed(world, (x, y) => pointInPolygon(x, y, loop));
   const inside = world.enemies.filter((e) => !e.dead && !e.hidden && pointInPolygon(e.x, e.y, loop));
   const boxes = world.breakables.filter((b) => pointInPolygon(b.x, b.y, loop));
   // A loop with nothing in it is just a turn: no hint and no crush.
