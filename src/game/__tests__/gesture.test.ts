@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { castTier } from '../cast';
 import { recognize, type Pt } from '../gesture';
 import { mulberry32 } from '../math';
 
@@ -247,6 +248,138 @@ describe('gesture recognition: zigzags', () => {
   });
 });
 
+describe('gesture recognition: squares', () => {
+  const box = (x: number, y: number, w: number, h: number): Pt[] => [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+    { x, y },
+  ];
+
+  it('recognizes a square drawn from any corner, either way round', () => {
+    const corners = box(0, 0, 120, 120);
+    for (let start = 0; start < 4; start++) {
+      for (const dir of [1, -1]) {
+        const loop = [0, 1, 2, 3, 4].map((i) => corners[(((start + dir * i) % 4) + 4) % 4]);
+        expect(recognize(stroke(polyline(loop), { seed: 70 + start, samples: 100 })).kind).toBe('square');
+      }
+    }
+  });
+
+  it('recognizes a rectangle and a tilted square, but not a sliver', () => {
+    expect(recognize(stroke(polyline(box(0, 0, 180, 100)), { seed: 71, samples: 100 })).kind).toBe('square');
+    const tilted = box(-60, -60, 120, 120).map((p) => ({ x: p.x * Math.cos(0.6) - p.y * Math.sin(0.6), y: p.x * Math.sin(0.6) + p.y * Math.cos(0.6) }));
+    expect(recognize(stroke(polyline(tilted), { seed: 72, samples: 100 })).kind).toBe('square');
+    expect(recognize(stroke(polyline(box(0, 0, 240, 40)), { seed: 73, samples: 100 })).kind).toBeNull();
+  });
+
+  it('keeps squares, circles and triangles apart', () => {
+    // A rounded square stays a square or is unclear, and never casts a circle by mistake.
+    const rounded = stroke(
+      (t) => {
+        const a = t * Math.PI * 2;
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        return { x: Math.sign(c) * Math.abs(c) ** 0.35 * 80, y: Math.sign(s) * Math.abs(s) ** 0.35 * 80 };
+      },
+      { seed: 74, samples: 120 },
+    );
+    expect(['square', null]).toContain(recognize(rounded).kind);
+    // A slack triangle with a bulging side doesn't become a square, and a circle isn't one.
+    expect(recognize(stroke(circle(0, 0, 90, 0.4, 1.05, 1), { seed: 75, samples: 100 })).kind).toBe('circle');
+    const tri = stroke(polyline([{ x: 0, y: -100 }, { x: 90, y: 70 }, { x: -90, y: 70 }, { x: 0, y: -100 }]), { seed: 76, samples: 100 });
+    expect(recognize(tri).kind).toBe('triangle');
+    // A corner flattened out of a square leaves three real corners: a triangle or nothing, not a square.
+    const flat = stroke(polyline([{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 120 }, { x: 60, y: 125 }, { x: 0, y: 120 }, { x: 0, y: 0 }]), { seed: 77, samples: 100 });
+    expect(recognize(flat).kind).not.toBe('circle');
+  });
+});
+
+describe('gesture recognition: spirals', () => {
+  const spiral = (turns: number, inner: number, outer: number, dir: 1 | -1 = 1, inward = false) =>
+    (t: number): Pt => {
+      const a = dir * t * turns * Math.PI * 2;
+      const r = inner + (outer - inner) * (inward ? 1 - t : t);
+      return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+    };
+
+  it('recognizes a spiral winding out or in, either way round', () => {
+    for (const dir of [1, -1] as const) {
+      for (const inward of [false, true]) {
+        const pts = stroke(spiral(2.6, 8, 90, dir, inward), { seed: 80, samples: 160 });
+        expect(recognize(pts).kind, `dir ${dir} inward ${inward}`).toBe('spiral');
+      }
+    }
+  });
+
+  it('is not a circle: a coil at one radius is not a spiral, and a spiral is not a circle', () => {
+    expect(recognize(stroke(spiral(2.6, 80, 80), { seed: 81, samples: 160 })).kind).toBeNull();
+    expect(recognize(stroke(spiral(2.6, 8, 90), { seed: 82, samples: 160 })).kind).not.toBe('circle');
+    // A tight, strongly winding one-and-a-half turns reads as neither.
+    expect(recognize(stroke(spiral(1.5, 5, 90), { seed: 83, samples: 120 })).kind).not.toBe('circle');
+  });
+
+  it('still reads an ordinary circle, even with a generous overlap', () => {
+    expect(recognize(stroke(circle(0, 0, 80, 0, 1.12, 1), { seed: 84, samples: 100 })).kind).toBe('circle');
+    expect(recognize(stroke(circle(0, 0, 80, 1, 1.0, -1), { seed: 85, samples: 100 })).kind).toBe('circle');
+  });
+
+  it('needs enough turns', () => {
+    expect(recognize(stroke(spiral(1.2, 10, 90), { seed: 86, samples: 100 })).kind).not.toBe('spiral');
+  });
+});
+
+describe('gesture recognition: how cleanly it is graded', () => {
+  /** A spiral winding outward, with ring wobble (`bump`, a share of the radius) and pen jitter. */
+  const spiralPts = (seed: number, bump: number, jitter: number): Pt[] => {
+    const wobble = (t: number) => 1 + Math.sin(t * 9 + seed) * bump;
+    return stroke(
+      (t) => {
+        const a = t * 2.6 * Math.PI * 2;
+        const r = (8 + t * 200) * wobble(t);
+        return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+      },
+      { seed, samples: 130, jitter },
+    );
+  };
+
+  it('grades a careful spiral Perfect and a wobbly one lower, though it still reads', () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const careful = recognize(spiralPts(seed, 0, 1));
+      expect(careful.kind).toBe('spiral');
+      expect(castTier('spiral', careful.score), `careful ${seed} scored ${careful.score}`).toBe('perfect');
+      const sloppy = recognize(spiralPts(seed, 0.18, 7));
+      expect(sloppy.kind).toBe('spiral');
+      expect(castTier('spiral', sloppy.score), `sloppy ${seed} scored ${sloppy.score}`).not.toBe('perfect');
+    }
+  });
+
+  /** A square with each corner knocked off true by up to `skew` pixels, and a bowed, jittery pen. */
+  const squarePts = (seed: number, skew: number, jitter: number): Pt[] => {
+    const rng = mulberry32(seed * 31);
+    const off = () => (rng() - 0.5) * skew;
+    const c = [
+      { x: 0, y: 0 },
+      { x: 170, y: 0 },
+      { x: 170, y: 150 },
+      { x: 0, y: 150 },
+    ].map((p) => ({ x: p.x + off(), y: p.y + off() }));
+    return stroke(polyline([...c, c[0], { x: c[0].x, y: c[0].y + 6 }]), { seed, samples: 110, jitter });
+  };
+
+  it('grades a careful square Perfect and a skewed, shaky one lower, though it still reads', () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const careful = recognize(squarePts(seed, 2, 0.8));
+      expect(careful.kind).toBe('square');
+      expect(castTier('square', careful.score), `careful ${seed} scored ${careful.score}`).toBe('perfect');
+      const sloppy = recognize(squarePts(seed, 34, 3));
+      expect(sloppy.kind).toBe('square');
+      expect(castTier('square', sloppy.score), `sloppy ${seed} scored ${sloppy.score}`).not.toBe('perfect');
+    }
+  });
+});
+
 describe('gesture recognition: rejections', () => {
   it('treats clicks and tiny drags as tiny, never as a sigil', () => {
     expect(recognize([]).reason).toBe('tiny');
@@ -256,18 +389,12 @@ describe('gesture recognition: rejections', () => {
     expect(recognize(stroke(circle(0, 0, 8, 0, 1, 1), { seed: 42 })).kind).toBeNull();
   });
 
-  it('rejects scribbles, squares, spirals, S-curves and upside-down Vs', () => {
-    const square = stroke(
-      polyline([
-        { x: 0, y: 0 },
-        { x: 100, y: 0 },
-        { x: 100, y: 100 },
-        { x: 0, y: 100 },
-        { x: 0, y: 0 },
-      ]),
+  it('rejects scribbles, pentagons, tight coils, S-curves and upside-down Vs', () => {
+    const pentagon = stroke(
+      polyline(Array.from({ length: 6 }, (_, i) => ({ x: Math.cos((i / 5) * Math.PI * 2) * 100, y: Math.sin((i / 5) * Math.PI * 2) * 100 }))),
       { seed: 51, samples: 90 },
     );
-    expect(recognize(square).kind).toBeNull();
+    expect(recognize(pentagon).kind).toBeNull();
 
     const rng = mulberry32(52);
     const walk: Pt[] = [{ x: 200, y: 200 }];
@@ -277,11 +404,9 @@ describe('gesture recognition: rejections', () => {
     }
     expect(recognize(walk).kind).toBeNull();
 
-    const spiral = stroke(
-      (t) => ({ x: Math.cos(t * Math.PI * 7) * (20 + t * 90), y: Math.sin(t * Math.PI * 7) * (20 + t * 90) }),
-      { seed: 53, samples: 140 },
-    );
-    expect(recognize(spiral).kind).toBeNull();
+    // A coil that goes round four times at one radius is neither a circle nor a spiral.
+    const coil = stroke((t) => ({ x: Math.cos(t * Math.PI * 8) * 80, y: Math.sin(t * Math.PI * 8) * 80 }), { seed: 53, samples: 200 });
+    expect(recognize(coil).kind).toBeNull();
 
     const caret = stroke(polyline(vee(300, 300, 120, 50, 180)), { seed: 54 });
     expect(recognize(caret).kind).toBeNull();

@@ -1,15 +1,20 @@
-import type { SpellId } from './config';
+import { SPELL_IDS, SPELL_WIZARD, type SpellId } from './config';
 import type { RunMods } from './progression';
 import type { UltimateId } from './ultimate-info';
 
-export type WizardId = 'arcanist' | 'frostcoil' | 'wardscale' | 'stormtongue';
-export const WIZARD_IDS: WizardId[] = ['arcanist', 'frostcoil', 'wardscale', 'stormtongue'];
+export type WizardId = 'arcanist' | 'frostcoil' | 'wardscale' | 'stormtongue' | 'sporefang' | 'cinderscale';
+export const WIZARD_IDS: WizardId[] = ['arcanist', 'frostcoil', 'wardscale', 'stormtongue', 'sporefang', 'cinderscale'];
+
+/** The four wizards the game began with: the "Four Crowns" achievement asks for a win with each of these. */
+export const ORIGINAL_WIZARD_IDS: WizardId[] = ['arcanist', 'frostcoil', 'wardscale', 'stormtongue'];
 
 /** Lifetime records that unlock wizards. */
 export interface UnlockRecords {
   bestTime: number;
   bestLevel: number;
   bossKills: number;
+  /** Lifetime foes defeated by kind (the bestiary), where a wizard unlocks on one Archmage in particular. */
+  bestiary?: Record<string, number>;
 }
 
 /** [base, lit, shade] colours for the pixel sprites. */
@@ -131,10 +136,71 @@ export const WIZARDS: Record<WizardId, WizardDef> = {
       progress: (r) => (r.bossKills > 0 ? '' : 'Not yet defeated'),
     },
   },
+  sporefang: {
+    id: 'sporefang',
+    name: 'Sporefang',
+    title: 'Patient poisoner of the Hollows',
+    spells: ['sporeburst', 'bolt', 'nova'],
+    ultimate: 'pandemic',
+    perks: ['Starts with Sporeburst instead of Lightning', 'Poison and fire deal 25% more', '+10 max health, poisoned foes move and attack 25% slower'],
+    mods: { afflictionMult: 1.25, maxHp: 10, poisonSlow: 0.75 },
+    look: {
+      body: '#b07ae0',
+      px: {
+        body: ['#b07ae0', '#e6ccff', '#6a3a9e'],
+        stripe: ['#6a3a9e', '#b07ae0', '#3a1c62'],
+        hat: ['#d8884a', '#ffbe86', '#8c4a1a'],
+        brim: ['#8c4a1a', '#d8884a', '#4a2208'],
+        band: ['#9be04a', '#e4ffb0', '#4a7a14'],
+      },
+    },
+    unlock: {
+      text: 'Defeat Archmage Sporemaw',
+      isMet: (r) => (r.bestiary?.sporemaw ?? 0) >= 1,
+      progress: (r) => ((r.bestiary?.sporemaw ?? 0) > 0 ? '' : 'Not yet defeated'),
+    },
+  },
+  cinderscale: {
+    id: 'cinderscale',
+    name: 'Cinderscale',
+    title: 'Scorched pyre-caller',
+    spells: ['fireball', 'bolt', 'lightning'],
+    ultimate: 'wildfire',
+    perks: ['Starts with Fireball instead of Nova', 'Poison and fire deal 25% more', '+10% spell damage, −10 max health, burning foes are staggered'],
+    mods: { afflictionMult: 1.25, damageMult: 1.1, maxHp: -10, burnStagger: 0.4 },
+    look: {
+      body: '#ff7a3a',
+      px: {
+        body: ['#ff7a3a', '#ffc08a', '#b0301a'],
+        stripe: ['#b0301a', '#ff7a3a', '#5e1408'],
+        hat: ['#3a3440', '#6c6478', '#1a161e'],
+        brim: ['#1a161e', '#3a3440', '#0a080c'],
+        band: ['#ffd45e', '#fff3c4', '#b9761a'],
+      },
+    },
+    unlock: {
+      text: 'Defeat Archmage Pyrecoil',
+      isMet: (r) => (r.bestiary?.pyrecoil ?? 0) >= 1,
+      progress: (r) => ((r.bestiary?.pyrecoil ?? 0) > 0 ? '' : 'Not yet defeated'),
+    },
+  },
 };
 
 export function isWizardUnlocked(id: WizardId, records: UnlockRecords): boolean {
   return WIZARDS[id].unlock.isMet(records);
+}
+
+/** The wizards a save has unlocked. */
+export function unlockedWizards(records: UnlockRecords): WizardId[] {
+  return WIZARD_IDS.filter((id) => isWizardUnlocked(id, records));
+}
+
+/** The spells a save may be offered as new sigils: all but a wizard's own, until that wizard is unlocked. */
+export function learnableSpells(unlocked: readonly WizardId[] = []): SpellId[] {
+  return SPELL_IDS.filter((s) => {
+    const owner = SPELL_WIZARD[s];
+    return !owner || unlocked.includes(owner);
+  });
 }
 
 /** The wizard a run will actually use: the chosen one if unlocked, otherwise the Arcanist. */

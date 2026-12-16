@@ -1,21 +1,26 @@
-import { ASPECTS, BUFFS, DUOS, EFFECTS, EVOLUTIONS, HIT_STOP, SNAKE, SPELLS, type SpellId } from './config';
+import { AFFLICTIONS, ASPECTS, BUFFS, DUOS, EFFECTS, EVOLUTIONS, HIT_STOP, SNAKE, SPELLS, type SpellId } from './config';
 import { damageBreakable, eachBreakableNear } from './breakables';
 import { damageEnemy, enemyDistance, enemyHitTest } from './combat';
 import { inView } from './camera';
 import { addShake, burst, floater, hitStop } from './effects';
+import { brimstone, castFireball } from './fireball';
 import type { SigilKind } from './gesture';
 import { angleDiff, clamp, dist, dist2, TAU, type Vec } from './math';
 import { COLORS } from './palette';
+import { castSporeburst, placeCloud } from './sporeburst';
 import { castRay, clearanceAt, clearPath, pushOut } from './terrain';
 import { zeroSlow } from './ultimates';
 import type { Breakable, Enemy, World } from './world';
 
+/** The spell each sigil casts. */
 export const SIGIL_TO_SPELL: Record<SigilKind, SpellId> = {
   line: 'bolt',
   vee: 'lightning',
   circle: 'nova',
   triangle: 'ward',
   zigzag: 'frost',
+  square: 'fireball',
+  spiral: 'sporeburst',
 };
 
 export const SPELL_COLORS: Record<SpellId, string> = {
@@ -24,6 +29,8 @@ export const SPELL_COLORS: Record<SpellId, string> = {
   nova: COLORS.nova,
   ward: COLORS.ward,
   frost: COLORS.frost,
+  sporeburst: COLORS.sporeburst,
+  fireball: COLORS.fireball,
 };
 
 /** The spell's current name: its evolved name once it has evolved. */
@@ -58,9 +65,12 @@ export function castSpell(world: World, id: SpellId, target: Vec | null, power =
   } else if (id === 'nova') {
     castNova(world, 1, power);
     if (world.duos.includes('blizzard')) placeFrost(world, s.x, s.y, 1);
+    if (world.duos.includes('miasma')) placeCloud(world, s.x, s.y, power, DUOS.miasma.radius);
     if (world.evolved.nova) world.echoes.push({ at: world.time + EVOLUTIONS.nova.echoDelay, spell: 'nova', aim, target, power });
   } else if (id === 'ward') castWard(world, power);
-  else castFrost(world, target, power);
+  else if (id === 'frost') castFrost(world, target, power);
+  else if (id === 'sporeburst') castSporeburst(world, target, power);
+  else castFireball(world, target, power);
 }
 
 /** Cooldowns recover (faster under Quickening), and the HUD's cast and refusal flashes fade. */
@@ -139,7 +149,7 @@ function castBolt(world: World, aim: number, power: number): void {
 export type AimTarget = Enemy | Breakable;
 
 /** Spells that break breakables, so auto-aim may send them at one (Lightning only strikes foes). */
-const BREAKS: readonly SpellId[] = ['bolt', 'frost'];
+const BREAKS: readonly SpellId[] = ['bolt', 'frost', 'fireball'];
 
 /**
  * Auto-aim's pick for `spell` (null while the stroke isn't known yet: anything a spell could hit):
@@ -223,6 +233,7 @@ function lightningHit(world: World, e: Enemy, damage: number, kx = 0, ky = 0): v
   if (world.duos.includes('shatterstorm') && isChilled(world, e)) damage *= DUOS.shatterstorm.damage;
   damageEnemy(world, e, damage, 'lightning', COLORS.lightning, kx, ky);
   if (world.aspects.lightning === 'overload' && !e.dead) e.shockUntil = world.time + ASPECTS.overload.time;
+  if (world.duos.includes('brimstone')) brimstone(world, e);
 }
 
 /** A small arc of lightning from a foe to the `jumps` nearest others (Stormlance). */
@@ -600,6 +611,11 @@ export function enemyTimeScale(world: World, e: Enemy, dt: number): number {
       floater(world, e.x, e.y - e.r - 8, 'Frozen', COLORS.frostCore, { size: 13, life: 0.6 });
     }
   }
+  // Pandemic and Wildfire slow what they touch; Sporefang's poison slows the foes it poisons (bosses less).
+  let slow = e.slowUntil > world.time ? e.slowScale : 1;
+  if (world.stats.poisonSlow < 1 && e.poison && e.poison.until > world.time) slow = Math.min(slow, world.stats.poisonSlow);
+  e.slowed = slow < 1 ? 1 : 0;
+  if (slow < 1) scale *= e.kind === 'boss' ? 1 - (1 - slow) * AFFLICTIONS.bossSlow : slow;
   if (e.frozen > 0 || e.stunned > 0) {
     // Frozen by Glacier or held by Constrict: the enemy's clock stops.
     e.frozen = Math.max(0, e.frozen - dt);

@@ -55,6 +55,8 @@ import {
   updateNovas,
   updateWard,
 } from './spells';
+import { updateFireball } from './fireball';
+import { updateSporeburst } from './sporeburst';
 import { castUltimate, ULTIMATES, ultimateCooldown, updateUltimate } from './ultimates';
 import { createWorld, DEFAULT_SETUP, refreshStats, type GestureView, type RunSetup, type SfxName, type SigilReading, type TimedBuff, type World } from './world';
 
@@ -742,6 +744,8 @@ export class Game {
     updateBolts(w, dt);
     updateNovas(w, dt);
     updateFrost(w, dt);
+    updateSporeburst(w, dt);
+    updateFireball(w, dt);
     updateBeams(w, dt);
     updateWard(w, dt);
     if (!dying) updateEchoes(w);

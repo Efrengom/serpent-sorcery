@@ -114,6 +114,11 @@ export function enterNextMap(world: World): void {
   world.arcs.length = 0;
   world.beams.length = 0;
   world.frostFields.length = 0;
+  world.sporePods.length = 0;
+  world.sporeClouds.length = 0;
+  world.plagues.length = 0;
+  world.fireballs.length = 0;
+  world.flames.length = 0;
   world.echoes.length = 0;
   world.blasts.length = 0;
   world.groundFx.length = 0;

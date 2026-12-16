@@ -26,6 +26,10 @@ import {
   drawEdgeArrow,
   drawEnemies,
   drawFrostFields,
+  drawSporeburst,
+  drawSporeClouds,
+  drawFlames,
+  drawFireball,
   drawNovas,
   drawParticles,
   drawPortals,
@@ -288,6 +292,8 @@ export class Renderer {
     drawFinale(low, world, realTime, quiet);
     drawSites(low, world, realTime, quiet);
     drawFrostFields(low, world, realTime);
+    drawSporeClouds(low, world, realTime, quiet);
+    drawFlames(low, world, realTime, quiet);
     drawPortals(low, world, realTime);
     drawCrystals(low, world);
     drawBreakables(low, world, quiet);
@@ -303,6 +309,8 @@ export class Renderer {
       drawCoilPixel(low, world, realTime, true, quiet);
     }
     drawNovas(low, world);
+    drawSporeburst(low, world, realTime, quiet);
+    drawFireball(low, world, realTime, quiet);
     drawBolts(low, world);
     drawBeams(low, world);
     drawArcs(low, world, realTime, quiet);

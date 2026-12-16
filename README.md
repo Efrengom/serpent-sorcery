@@ -105,8 +105,10 @@ A real save is never touched.
 | Circle (either direction) | **Arcane Nova** | Shockwave centered on the snake. Knocks enemies back and dispels enemy shots. |
 | Triangle (any rotation, either way round) | **Arcane Ward** | A shield around the head that blocks the next hit (walls still sting) and shoves nearby foes away, for 8 s. |
 | Zigzag (Z, N, W or longer, any direction) | **Frost Field** | Freezing ground at your target for 5 s: foes inside move and attack at 45% speed, take damage over time, and enemy shots crawl through it. |
+| Square (any rotation, either way round) | **Fireball** | A ball of fire flies to your target (or bursts on the first foe in its way) and explodes in an 80 radius: damage, knockback, a 1 s stagger (stuns the foe, bosses excepted) and burning for 3.5 s. It leaves burning ground for 3 s that hurts foes, never you. Cooldown 5 s. *Cinderscale's own; learned by other serpents once Cinderscale is unlocked.* |
+| Spiral (inward or outward, at least 1.75 turns) | **Sporeburst** | A pod lobbed at your target bursts into a spore cloud (100 radius, 4 s) that poisons foes inside and slows them by 45% while they stand in it (1 s after), and the poison lingers 2.5 s. A foe that dies poisoned bursts and passes 80% of its poison to foes within 110. Cooldown 6 s. *Sporefang's own; learned by other serpents once Sporefang is unlocked.* |
 
-Each wizard starts a run knowing three sigils. Drawing one you haven't learned says so and costs nothing. From level 3, level-up cards offer the missing sigils (guaranteed on levels 3, 6, 9 and so on while any are unknown); their own upgrades (Warding Runes, Deep Frost) only appear once you know them.
+Each wizard starts a run knowing three sigils. Drawing one you haven't learned says so and costs nothing. From level 3, level-up cards offer the missing sigils (guaranteed on levels 3, 6, 9 and so on while any are unknown); their own upgrades (Warding Runes, Deep Frost, Virulence, Kindling) only appear once you know them. Fireball and Sporeburst join the pool only once their wizard (Cinderscale, Sporefang) is unlocked.
 
 **Aiming is independent of the stroke's shape.** On mouse-down the cursor's arena position is recorded and marked with a reticle, with a faint dashed guide from the head. On release, Bolt and Lightning fire from the snake's **current** head toward that recorded point, and Frost Field lands on it, so the snake can keep moving while you draw. If you press within ~48 units of the head, spells fire along the current heading instead.
 
@@ -209,6 +211,8 @@ When a spell's own upgrade is maxed and its partner upgrade has 2 ranks, the nex
 | Arcane Nova | Nova Expanse max + Serpent Vitality 2 | **Supernova**: a second, 1.5× wider ring follows, and each foe hit heals 1 (up to 20 per ring) |
 | Arcane Ward | Warding Runes max + Shed Skin 2 | **Aegis**: lasts 4 s longer, and every blocked hit fires 8 bolts outward |
 | Frost Field | Deep Frost max + Crystal Magnetism 2 | **Glacier**: foes entering the field freeze solid for 1.2 s and take 40% more damage while chilled |
+| Sporeburst | Virulence max + Shed Skin 2 | **Blightbloom**: clouds drift toward foes, and every foe that dies in one sprouts a new cloud (75% size, up to 2 generations, 9 clouds) |
+| Fireball | Kindling max + Arcane Potency 2 | **Meteor**: a marked spot, then the fireball falls from above in a 1.45× wider, 1.4× harder blast that leaves a larger pool of fire |
 
 ## Level-ups: rerolls, aspects, duos and overcharge
 
@@ -227,8 +231,10 @@ From level 5, **aspects** join the offer: two for each spell that change how it 
 | Arcane Nova | **Implosion**: pulls foes in instead of pushing them out, 25% harder | **Shockwave**: double knockback, and a 0.8 s stun |
 | Arcane Ward | **Mirror**: shots that reach you while it's up bounce back as bolts, using no charge | **Sanctuary**: casting it heals 8%, and you regenerate 2 health a second while it lasts |
 | Frost Field | **Shatter**: foes dying in a field burst for 40% of their max health against neighbours | **Permafrost**: fields last twice as long and are 25% wider |
+| Sporeburst | **Creeping**: clouds creep toward the nearest foe | **Virulent**: poison stacks up to 3 times on a foe |
+| Fireball | **Cluster**: the blast scatters 5 embers that each burst for 40% damage | **Ignite**: burning foes take 25% more from everything |
 
-When both spells of a pair have **evolved**, a **duo** card can appear: Stormlance (Bolt + Lightning: hits arc lightning), Rimeshot (Bolt + Frost: hits chill), Shatterstorm (Lightning + Frost: double damage to chilled foes), Thunderclap (Nova + Lightning: the ring calls lightning on 4 foes), Bulwark (Ward + Nova: every blocked hit releases a Nova) and Blizzard (Nova + Frost: each Nova leaves a field). Stormlance, Thunderclap and Blizzard are known from the start; the Grimoire teaches the rest.
+When both spells of a pair have **evolved**, a **duo** card can appear: Stormlance (Bolt + Lightning: hits arc lightning), Rimeshot (Bolt + Frost: hits chill), Shatterstorm (Lightning + Frost: double damage to chilled foes), Thunderclap (Nova + Lightning: the ring calls lightning on 4 foes), Bulwark (Ward + Nova: every blocked hit releases a Nova) and Blizzard (Nova + Frost: each Nova leaves a field), Miasma (Sporeburst + Nova: each Nova releases a spore cloud round you) and Brimstone (Fireball + Lightning: struck foes are set alight and leave burning ground). Stormlance, Thunderclap, Blizzard, Miasma and Brimstone are known from the start; the Grimoire teaches the rest.
 
 Once nothing else is left to offer, endless **overcharge** cards fill the offer: +6% spell damage, +12 max health (and a heal), or 3% shorter cooldowns (down to half).
 
@@ -281,6 +287,8 @@ Chosen on the **Wizard & Curses** screen (reached from the title) and remembered
 | **Frostcoil** | Line, Zigzag, Circle | +20% Frost Field radius | Absolute Zero | Survive 3:00 |
 | **Wardscale** | Line, Triangle, V | +25 max health, the ward blocks one more hit | Bastion | Reach level 10 |
 | **Stormtongue** | V, Line, Zigzag | +20% spell damage, lightning chains once more, −25 max health | Maelstrom | Defeat Ouroboros |
+| **Sporefang** | Spiral, Line, Circle | +25% poison and burn damage, +10 max health, poisoned foes move and attack 25% slower | Pandemic | Defeat Sporemaw |
+| **Cinderscale** | Square, Line, V | +25% poison and burn damage, +10% spell damage, −10 max health, foes set alight are staggered for 0.4 s (once per foe every 3 s, bosses excepted) | Wildfire | Defeat Pyrecoil |
 
 ## Ultimates
 
@@ -292,6 +300,8 @@ Each wizard has one, cast with **Space** (or Q, rebindable) or by clicking its c
 | **Absolute Zero** | Every foe in view freezes for 4 s (a boss slows to 40%) and takes a heavy blow; frozen foes take 50% more, and shots in view shatter |
 | **Bastion** | 6 s of immunity to everything, even stone; heals 35%, and foes touching the body are burned and shoved away |
 | **Maelstrom** | For 6 s a storm strikes a foe near the head every 0.2 s, chaining to 2 more |
+| **Pandemic** | Every foe in view is infected with heavy poison for 3 s, chokes (stunned 1.5 s, which interrupts shooters) and is slowed 40% while it lasts; infected foes that die infect others within 160. Cooldown 60 s |
+| **Wildfire** | A wave of flame sweeps the view, throwing every foe back, stunning it for 1.5 s, slowing it 40% and setting it alight; the body trails burning ground for 6 s (it never burns you). Cooldown 60 s |
 
 ## Curses
 
@@ -314,8 +324,8 @@ Defeat it and the run is won. The victory screen offers **Claim victory** (end t
 
 ## Daily run, achievements and the bestiary
 
-- **Daily Run** (on the title screen): one seed a day (UTC), the same for everyone, so the maps, foes, sites and every offer follow from it, with the day's wizard (any of the four, locked or not) and one curse. Its score counts time, foes, levels and Archmages, and a win most of all; the save keeps the day's best and a streak of days played in a row.
-- **Hall of Records** (on the title screen): the run records, twenty **achievements** (from a first Archmage to winning with every wizard or at Heat 10, and feats like 50 Perfect sigils in a run), each paying shards once, and the **bestiary** of every foe and Archmage by map, with how many you've defeated.
+- **Daily Run** (on the title screen): one seed a day (UTC), the same for everyone, so the maps, foes, sites and every offer follow from it, with the day's wizard (any of the six, locked or not) and one curse. Its score counts time, foes, levels and Archmages, and a win most of all; the save keeps the day's best and a streak of days played in a row.
+- **Hall of Records** (on the title screen): the run records, twenty **achievements** (from a first Archmage to winning with each of the four original wizards or at Heat 10, and feats like 50 Perfect sigils in a run), each paying shards once, and the **bestiary** of every foe and Archmage by map, with how many you've defeated.
 
 ## Playing on a phone
 

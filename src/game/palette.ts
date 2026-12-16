@@ -10,6 +10,10 @@ export const COLORS = {
   wardCore: '#ffffff',
   frost: '#7fb2ff',
   frostCore: '#e2f0ff',
+  sporeburst: '#c4e84a',
+  sporeCore: '#f6ffd0',
+  fireball: '#ffa84a',
+  fireCore: '#fff2c8',
   // Elite auras
   eliteShield: '#9fd0ff',
   eliteSwift: '#ffe066',

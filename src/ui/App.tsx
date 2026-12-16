@@ -9,7 +9,7 @@ import type { CurseId } from '../game/curses';
 import { bindingMap } from '../game/keys';
 import type { GameOptions } from '../game/options';
 import type { MetaId } from '../game/progression';
-import { playableWizard, type WizardId } from '../game/wizards';
+import { playableWizard, unlockedWizards, type WizardId } from '../game/wizards';
 import type { RunSetup } from '../game/world';
 import { pixelFloorUrl } from './art';
 import { Jukebox } from './Jukebox';
@@ -204,10 +204,19 @@ export function App() {
   const startDepth = MAP_ORDER.indexOf(startMap) + 1;
   const daily = dailySetup(dailyDate());
   const setup: RunSetup = dailyRun
-    ? { wizard: daily.wizard, curses: [daily.curse], grimoire: grimoireSetup(save.grimoire), heat: 0, seed: daily.seed, daily: daily.date }
+    ? {
+        wizard: daily.wizard,
+        curses: [daily.curse],
+        unlocked: unlockedWizards(save.records),
+        grimoire: grimoireSetup(save.grimoire),
+        heat: 0,
+        seed: daily.seed,
+        daily: daily.date,
+      }
     : {
         wizard: playableWizard(save.settings.wizard, save.records),
         curses: save.settings.curses,
+        unlocked: unlockedWizards(save.records),
         grimoire: grimoireSetup(save.grimoire),
         heat: playableHeat(save.settings.heat, save.records.heatUnlocked),
         ...(startDepth > 1 ? { startDepth, waystone: true } : {}),

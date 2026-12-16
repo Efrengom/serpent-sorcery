@@ -100,7 +100,7 @@ export function Hud({ hud, muted, onPause, onToggleMute, onUltimate }: Props) {
           <div className="map-name">{hud.mapName}</div>
         </div>
 
-        <div className={`hud-right${hud.known.length > 3 ? ' many' : ''}`}>
+        <div className={`hud-right${hud.known.length > 3 ? ' many' : ''}${hud.known.length > 5 ? ' packed' : ''}`}>
           {hud.known.map((id) => {
             const cd = hud.cooldowns[id];
             const ready = cd.remaining <= 0;

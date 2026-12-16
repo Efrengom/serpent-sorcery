@@ -7,7 +7,7 @@ import { touchFirst } from '../game/options';
 import { COLORS } from '../game/palette';
 import { cornerMarks, measurements, reportAttempt, SHAPE_NAMES, SHAPE_TIPS, shapeOverlay, type AttemptOutcome } from '../game/practice';
 import { SIGIL_TO_SPELL, SPELL_COLORS } from '../game/spells';
-import { SigilIcon, SPELL_UI } from './SigilIcon';
+import { sigilColor, SigilKindIcon } from './SigilIcon';
 
 const PIXEL_FONT = "'Silkscreen', 'Courier New', monospace";
 const NEUTRAL = '#dcd0ff';
@@ -44,10 +44,24 @@ const GUIDES: Record<SigilKind, Pt[]> = {
     { x: 0.17, y: -0.42 },
     { x: 0.5, y: 0.3 },
   ],
+  square: [
+    { x: -0.4, y: -0.4 },
+    { x: 0.4, y: -0.4 },
+    { x: 0.4, y: 0.4 },
+    { x: -0.4, y: 0.4 },
+    { x: -0.4, y: -0.4 },
+  ],
+  spiral: Array.from({ length: 91 }, (_, i) => {
+    const u = i / 90;
+    const a = -Math.PI / 2 + u * 2.5 * Math.PI * 2;
+    const r = 0.03 + u * 0.44;
+    return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+  }),
 };
 
 function strokeColor(kind: SigilKind | null): string {
-  return kind ? SPELL_COLORS[SIGIL_TO_SPELL[kind]] : NEUTRAL;
+  if (!kind) return NEUTRAL;
+  return SPELL_COLORS[SIGIL_TO_SPELL[kind]];
 }
 
 /** A place to draw sigils with no run at stake, showing how the recognizer reads each stroke. */
@@ -313,14 +327,14 @@ export function PracticeScreen({ onBack, onPlay }: { onBack(): void; onPlay(): v
             aria-checked={target === k}
             className={`practice-target${target === k ? ' on' : ''}`}
             data-kind={k}
-            style={{ '--spell': SPELL_UI[SIGIL_TO_SPELL[k]].color } as CSSProperties}
+            style={{ '--spell': sigilColor(k) } as CSSProperties}
             onClick={() => {
               setTarget(k);
               setLast(null);
               setHistory([]);
             }}
           >
-            <SigilIcon spell={SIGIL_TO_SPELL[k]} size={24} />
+            <SigilKindIcon kind={k} size={24} />
             {SHAPE_NAMES[k]}
           </button>
         ))}
@@ -371,7 +385,6 @@ export function PracticeScreen({ onBack, onPlay }: { onBack(): void; onPlay(): v
           </div>
           <ul className="practice-shapes">
             {SIGIL_KINDS.map((k) => {
-              const spell = SIGIL_TO_SPELL[k];
               const check = a && a.recognition.reason !== 'tiny' ? a.checks[k] : null;
               const passed = check && !check.miss;
               const toBar = (v: number) => `${Math.max(0, Math.min(1, (v - 0.5) / 0.5)) * 100}%`;
@@ -380,9 +393,9 @@ export function PracticeScreen({ onBack, onPlay }: { onBack(): void; onPlay(): v
                   key={k}
                   className={`shape-row${(report ? report.focus : target) === k ? ' focus' : ''}${check ? (passed ? ' passed' : ' missed') : ''}`}
                   data-kind={k}
-                  style={{ '--spell': SPELL_UI[spell].color } as CSSProperties}
+                  style={{ '--spell': sigilColor(k) } as CSSProperties}
                 >
-                  <SigilIcon spell={spell} size={26} />
+                  <SigilKindIcon kind={k} size={26} />
                   <span className="shape-name">{SHAPE_NAMES[k]}</span>
                   <span className="shape-bar" title="Score from 0.5 (just readable) to 1; ticks mark Clean and Perfect">
                     <i style={{ width: passed ? toBar(check.score) : '0%' }} />

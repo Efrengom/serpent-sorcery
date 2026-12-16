@@ -1,7 +1,7 @@
 import { BEAST_IDS } from './bestiary';
 import { HEAT } from './config';
 import type { RunResult, SaveData } from './persistence';
-import { WIZARD_IDS } from './wizards';
+import { ORIGINAL_WIZARD_IDS } from './wizards';
 
 /**
  * Achievements (D2): milestones across runs and feats within one, each paying a few shards the
@@ -50,10 +50,10 @@ export const ACHIEVEMENTS = {
   },
   fourCrowns: {
     name: 'Four Crowns',
-    description: 'Win a run with every wizard.',
+    description: 'Win a run with each of the four original wizards.',
     reward: 300,
-    earned: (r) => WIZARD_IDS.every((id) => r.winners.includes(id)),
-    progress: (r) => `${r.winners.length} / ${WIZARD_IDS.length}`,
+    earned: (r) => ORIGINAL_WIZARD_IDS.every((id) => r.winners.includes(id)),
+    progress: (r) => `${ORIGINAL_WIZARD_IDS.filter((id) => r.winners.includes(id)).length} / ${ORIGINAL_WIZARD_IDS.length}`,
   },
   swiftDescent: {
     name: 'Swift Descent',

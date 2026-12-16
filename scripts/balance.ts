@@ -12,6 +12,9 @@
  * and steps down to the next map when the boss clock runs out (it doesn't fight bosses), for
  * `level` maps (5 by default: the four and the first again, deeper). `seconds` is ignored there.
  * `shop` is "none" or "max": the permanent upgrades the serpent starts with.
+ *
+ * Environment: WIZARD (arcanist, sporefang, cinderscale ...) picks the wizard; MAPS (for example
+ * catacombs,ember) limits the depth-mode maps played.
  */
 import { updateBreakables, updateBuffs, updatePickups } from '../src/game/breakables';
 import { updateCamera } from '../src/game/camera';
@@ -30,15 +33,23 @@ import { mulberry32 } from '../src/game/math';
 import { applyChoice, rollOffer } from '../src/game/levelup';
 import { bodyBonus, emptyMetaLevels, META_IDS, metaMaxLevel, segmentsForLevel, spellCooldown, survivalXpRate, xpToNext } from '../src/game/progression';
 import { castSpell, regenPerSecond, spawnBolt, tickCooldowns, updateBeams, updateBolts, updateEchoes, updateFrost, updateNovas, updateWard } from '../src/game/spells';
+import { updateFireball } from '../src/game/fireball';
+import { updateSporeburst } from '../src/game/sporeburst';
 import { aimLines, attackLane } from '../src/game/telegraph';
 import { clearanceAt } from '../src/game/terrain';
 import { createWorld, DEFAULT_SETUP, type World } from '../src/game/world';
 import type { MapId } from '../src/game/maps/types';
+import { WIZARD_IDS, type WizardId } from '../src/game/wizards';
+
+/** The wizard to play, from the WIZARD environment variable (arcanist, sporefang, cinderscale ...). */
+const WIZARD = (WIZARD_IDS as readonly string[]).includes(process.env.WIZARD ?? '') ? (process.env.WIZARD as WizardId) : 'arcanist';
 
 const [SECONDS, SEEDS, DEPTH, LEVEL] = [240, 3, 2, 0].map((d, i) => {
   const v = Number(process.argv[2 + i]);
   return Number.isFinite(v) && process.argv[2 + i] !== undefined ? v : d;
 });
+/** The first seed (the SEED0 environment variable), to measure a different set of seeds. */
+const SEED0 = Number(process.env.SEED0 ?? 1);
 const SHOP = emptyMetaLevels();
 if (process.argv[6] === 'max') for (const id of META_IDS) SHOP[id] = metaMaxLevel(id);
 /** Maps a whole run plays (depth 0), or the level every map starts from (fixed depth). */
@@ -49,7 +60,7 @@ const DT = 1 / 60;
 /** Builds a world on the given map at DEPTH, the serpent already at START_LEVEL with random cards. */
 function setUp(id: MapId, seed: number): World {
   const rng = mulberry32(seed * 977);
-  const w = createWorld(SHOP, () => undefined, seed, { ...DEFAULT_SETUP, startDepth: MAP_ORDER.indexOf(id) + 1 });
+  const w = createWorld(SHOP, () => undefined, seed, { ...DEFAULT_SETUP, startDepth: MAP_ORDER.indexOf(id) + 1, wizard: WIZARD, unlocked: [...WIZARD_IDS] });
   w.depth = DEPTH;
   for (let l = 1; l < START_LEVEL; l++) {
     w.level++;
@@ -142,6 +153,8 @@ function cast(w: World): void {
   if (near(450).length > 0) want.lightning = { x: nearest.x, y: nearest.y };
   if (near(160).length >= 3 || near(90).length > 0) want.nova = null;
   if (w.hp < w.stats.maxHp * 0.6 && near(300).length > 0) want.ward = null;
+  if (near(380).length >= 2) want.sporeburst = { x: nearest.x, y: nearest.y };
+  if (Math.hypot(nearest.x - s.x, nearest.y - s.y) < 520) want.fireball = { x: nearest.x, y: nearest.y };
   // The ultimate: into a crowd, or when hurt with foes close.
   if (w.ult.cooldown <= 0 && (near(450).length >= 8 || (w.hp < w.stats.maxHp * 0.4 && near(250).length > 0))) castUltimate(w);
   const pack = near(420);
@@ -177,6 +190,8 @@ function step(w: World, rng: () => number): void {
   updateBolts(w, DT);
   updateNovas(w, DT);
   updateFrost(w, DT);
+  updateSporeburst(w, DT);
+  updateFireball(w, DT);
   updateBeams(w, DT);
   updateWard(w, DT);
   updateEchoes(w);
@@ -215,10 +230,13 @@ interface Tally {
   sum: Record<string, number>;
   deaths: number;
   survived: number;
+  /** Deaths by what dealt the killing blow, and by seed, for the DIAG environment variable. */
+  by: Record<string, number>;
+  bySeed: Record<number, number>;
 }
 
 function newTally(): Tally {
-  return { sum: {}, deaths: 0, survived: 0 };
+  return { sum: {}, deaths: 0, survived: 0, by: {}, bySeed: {} };
 }
 
 /** XP the serpent has earned since it was at `fromLevel` with no XP. */
@@ -229,7 +247,7 @@ function earnedSince(w: World, fromLevel: number): number {
 }
 
 /** Plays until `until` (game time), adding to the tally; a death is noted and the bot carries on at full health. */
-function play(w: World, rng: () => number, until: number, t: Tally): void {
+function play(w: World, rng: () => number, until: number, t: Tally, seed = 0): void {
   const start = w.time;
   const startLevel = w.level;
   const startXp = w.xp;
@@ -243,6 +261,9 @@ function play(w: World, rng: () => number, until: number, t: Tally): void {
     taken += Math.max(0, hp - w.hp);
     if (w.hp <= 0) {
       t.deaths++;
+      const by = w.recap.killedBy ?? '?';
+      t.by[by] = (t.by[by] ?? 0) + 1;
+      t.bySeed[seed] = (t.bySeed[seed] ?? 0) + 1;
       w.hp = w.stats.maxHp;
     }
   }
@@ -280,20 +301,23 @@ function row(label: string, t: Tally): Record<string, string | number> {
 const rows: Record<string, string | number>[] = [];
 const shopName = process.argv[6] === 'max' ? 'shop maxed' : 'empty shop';
 if (DEPTH) {
+  const only = process.env.MAPS?.split(',');
   for (const id of MAP_ORDER) {
+    if (only && !only.includes(id)) continue;
     const t = newTally();
-    for (let seed = 1; seed <= SEEDS; seed++) play(setUp(id, seed), mulberry32(seed * 131), SECONDS, t);
+    for (let seed = SEED0; seed < SEED0 + SEEDS; seed++) play(setUp(id, seed), mulberry32(seed * 131), SECONDS, t, seed);
     rows.push(row(id, t));
   }
   console.log(`${SECONDS} s per map, ${SEEDS} seeds, depth ${DEPTH}, from level ${START_LEVEL}, ${shopName}; spells ${SPELL_IDS.map((s) => SPELLS[s].name).join(', ')}`);
 } else {
   const tallies = Array.from({ length: MAPS_PER_RUN }, newTally);
-  for (let seed = 1; seed <= SEEDS; seed++) {
-    const w = createWorld(SHOP, () => undefined, seed, DEFAULT_SETUP);
+  for (let seed = SEED0; seed < SEED0 + SEEDS; seed++) {
+    const w = createWorld(SHOP, () => undefined, seed, { ...DEFAULT_SETUP, wizard: WIZARD, unlocked: [...WIZARD_IDS] });
     const rng = mulberry32(seed * 131);
+    if (process.env.ULT) w.ult.id = process.env.ULT as typeof w.ult.id;
     for (let i = 0; i < MAPS_PER_RUN; i++) {
       // Leave as the boss would arrive: the bot doesn't fight it.
-      play(w, rng, w.nextBossTime, tallies[i]);
+      play(w, rng, w.nextBossTime, tallies[i], seed);
       if (i < MAPS_PER_RUN - 1) {
         // The bot takes a relic at random on the way down, as it takes cards.
         w.relicOffer = offerRelics(w, rng);
@@ -302,6 +326,7 @@ if (DEPTH) {
     }
   }
   tallies.forEach((t, i) => rows.push(row(`${i + 1} ${MAP_ORDER[i % MAP_ORDER.length]}`, t)));
+  if (process.env.DIAG) for (const [i, t] of tallies.entries()) console.log(`map ${i + 1}: deaths by ${JSON.stringify(t.by)}; by seed ${JSON.stringify(t.bySeed)}`);
   console.log(`Whole runs, ${SEEDS} seeds, ${MAPS_PER_RUN} maps, ${shopName}, cards picked at random`);
 }
 console.table(rows);

@@ -22,6 +22,7 @@ import {
   SNAKE,
   SPELL_IDS,
   SPELL_INFO,
+  SPELL_WIZARD,
   SPELLS,
   type AspectId,
   type DuoId,
@@ -59,7 +60,9 @@ export type UpgradeId =
   | 'magnet'
   | 'regen'
   | 'wardRunes'
-  | 'deepFrost';
+  | 'deepFrost'
+  | 'virulence'
+  | 'kindling';
 
 export type UpgradeLevels = Record<UpgradeId, number>;
 
@@ -79,6 +82,11 @@ export interface RunMods {
   damageTakenMult: number;
   /** The ultimate's cooldown. */
   ultimateCooldownMult: number;
+  /** Damage of poison and burning (Sporeburst, Fireball and the ultimates that use them). */
+  afflictionMult: number;
+  /** Clock speed of a poisoned foe (1: unaffected), and seconds a foe is staggered when set alight (0: none). */
+  poisonSlow: number;
+  burnStagger: number;
 }
 
 export const NO_MODS: RunMods = {
@@ -93,6 +101,9 @@ export const NO_MODS: RunMods = {
   xpMult: 1,
   damageTakenMult: 1,
   ultimateCooldownMult: 1,
+  afflictionMult: 1,
+  poisonSlow: 1,
+  burnStagger: 0,
 };
 
 const ADDED_MODS = ['maxHp', 'wardCharges', 'chains'] as const;
@@ -196,6 +207,16 @@ export interface PlayerStats {
   /** Share of a foe's blow that lands, and of the ultimate's cooldown. */
   damageTaken: number;
   ultimateCooldownMult: number;
+  /** Sporeburst's cloud radius and poison strength, Fireball's blast radius and damage (Virulence and Kindling). */
+  sporeRadius: number;
+  sporeDamageMult: number;
+  fireRadius: number;
+  fireDamageMult: number;
+  /** Poison and burning damage, from the wizard. */
+  afflictionMult: number;
+  /** Clock speed of a poisoned foe, and the stagger a burn gives, from the wizard. */
+  poisonSlow: number;
+  burnStagger: number;
 }
 
 export interface UpgradeDef {
@@ -303,6 +324,24 @@ export const UPGRADES: Record<UpgradeId, UpgradeDef> = {
     describe: (c, n) =>
       `Frost Field radius ${Math.round(c.frostRadius)} → ${Math.round(n.frostRadius)}, foes inside move at ${pct(n.frostSlow)} speed and take +25% frost damage.`,
   },
+  virulence: {
+    id: 'virulence',
+    name: 'Virulence',
+    glyph: '☣',
+    maxLevel: 4,
+    spell: 'sporeburst',
+    describe: (c, n) =>
+      `Spore clouds ${Math.round(c.sporeRadius)} → ${Math.round(n.sporeRadius)} wide, and their poison hits ${pct(c.sporeDamageMult)} → ${pct(n.sporeDamageMult)} as hard.`,
+  },
+  kindling: {
+    id: 'kindling',
+    name: 'Kindling',
+    glyph: '♨',
+    maxLevel: 4,
+    spell: 'fireball',
+    describe: (c, n) =>
+      `Fireball blast ${Math.round(c.fireRadius)} → ${Math.round(n.fireRadius)} wide, and its blast and burning hit ${pct(c.fireDamageMult)} → ${pct(n.fireDamageMult)} as hard.`,
+  },
 };
 
 export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
@@ -320,6 +359,8 @@ export function emptyUpgradeLevels(): UpgradeLevels {
     regen: 0,
     wardRunes: 0,
     deepFrost: 0,
+    virulence: 0,
+    kindling: 0,
   };
 }
 
@@ -348,6 +389,13 @@ export function computeStats(up: UpgradeLevels, meta: MetaLevels, mods: RunMods 
     frostDamageMult: 1 + 0.25 * up.deepFrost,
     damageTaken: mods.damageTakenMult * (1 - t.hide * meta.hide),
     ultimateCooldownMult: mods.ultimateCooldownMult,
+    sporeRadius: SPELLS.sporeburst.radius * (1 + 0.12 * up.virulence),
+    sporeDamageMult: 1 + 0.2 * up.virulence,
+    fireRadius: SPELLS.fireball.radius * (1 + 0.12 * up.kindling),
+    fireDamageMult: 1 + 0.2 * up.kindling,
+    afflictionMult: mods.afflictionMult,
+    poisonSlow: mods.poisonSlow,
+    burnStagger: mods.burnStagger,
   };
 }
 
@@ -392,7 +440,15 @@ export interface ChoiceContext {
   banished?: readonly string[];
   /** Overcharge ranks taken so far, for the cards' numbers. */
   overcharge?: Partial<Record<OverchargeId, number>>;
+  /**
+   * Spells that may be offered as new sigils: a wizard's own spell only once that wizard is
+   * unlocked. Omitted, only the spells that belong to no wizard are.
+   */
+  learnable?: readonly SpellId[];
 }
+
+/** Spells every save may learn: the ones that don't belong to a wizard. */
+export const BASE_LEARNABLE: readonly SpellId[] = SPELL_IDS.filter((s) => !SPELL_WIZARD[s]);
 
 /** Cards that can't be banished: there's always more of them. */
 export function canBanish(choice: UpgradeChoice): boolean {
@@ -553,7 +609,8 @@ export function rollUpgradeChoices(
   if (ready.length > 0) choices.push(evolveChoice(pick(ready)));
   const duos = DUO_IDS.filter((d) => duoReady(d, ctx) && !banned.has(`duo-${d}`));
   if (duos.length > 0 && choices.length < count) choices.push(duoChoice(pick(duos)));
-  const unknown = SPELL_IDS.filter((s) => !ctx.known.includes(s) && !banned.has(`learn-${s}`));
+  const learnable = ctx.learnable ?? BASE_LEARNABLE;
+  const unknown = SPELL_IDS.filter((s) => learnable.includes(s) && !ctx.known.includes(s) && !banned.has(`learn-${s}`));
   if (
     unknown.length > 0 &&
     choices.length < count &&

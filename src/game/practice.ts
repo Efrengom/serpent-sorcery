@@ -14,6 +14,8 @@ export const SHAPE_NAMES: Record<SigilKind, string> = {
   circle: 'Circle',
   triangle: 'Triangle',
   zigzag: 'Zigzag',
+  square: 'Square',
+  spiral: 'Spiral',
 };
 
 /** What a high score asks for, from each sigil's scoring weights. */
@@ -23,6 +25,8 @@ export const SHAPE_TIPS: Record<SigilKind, string> = {
   circle: 'Go all the way round, keep it even, and close the loop.',
   triangle: 'Close it, keep the sides similar, make every corner sharp.',
   zigzag: 'Two to four sharp turns, alternating, with straight legs.',
+  square: 'Close it with four sharp, square corners and sides of similar length.',
+  spiral: 'Wind round two or more times, steadily outward from a tight start, one way.',
 };
 
 export type AttemptOutcome = 'hit' | 'wrong' | 'miss' | 'tiny';
@@ -114,6 +118,10 @@ export function shapeOverlay(a: StrokeAnalysis, kind: SigilKind): Overlay | null
       return marks.length === 3 ? { type: 'path', points: marks, closed: true } : null;
     case 'zigzag':
       return marks.length >= 2 ? { type: 'path', points: [first, ...marks, last], closed: false } : null;
+    case 'square':
+      return marks.length === 4 ? { type: 'path', points: marks, closed: true } : null;
+    case 'spiral':
+      return null;
   }
 }
 

@@ -26,7 +26,7 @@ backup code, unlock on Steam the next time the game starts.
 | `intoTheDepths` | Into the Depths | Reach Depth 3, the Rimefrost Catacombs. |
 | `throughFire` | Through the Fire | Reach the Ember Depths. |
 | `ascendant` | The Archmage Now | Defeat Azhdaha, the Archmage Ascendant, and win a run. |
-| `fourCrowns` | Four Crowns | Win a run with every wizard. |
+| `fourCrowns` | Four Crowns | Win a run with each of the four original wizards. |
 | `swiftDescent` | Swift Descent | Win a run in under 26 minutes. |
 | `beyond` | Endless Descent | Play on after a win and reach Depth 6. |
 | `cursedCrown` | Cursed Crown | Win a run with three or more curses. |

@@ -7,6 +7,7 @@ import { clamp, dist2, TAU } from './math';
 import { COLORS } from './palette';
 import { hurtKey, type DamageSource, type HurtSource } from './recap';
 import { hasRelic, onRelicKill, phoenixRise, RELIC_TUNING, relicShare, ringBell, sacrifice } from './relics';
+import { onFoeDeath as onSporeDeath } from './sporeburst';
 import { castSpell, frostAt, spawnBolt } from './spells';
 import { bastionUp, zeroBrittle } from './ultimates';
 import { clearanceAt, pushOut } from './terrain';
@@ -44,6 +45,8 @@ export function damageEnemy(
   knockY = 0,
   hitX = e.x,
   hitY = e.y,
+  /** A damage-over-time tick: no hit sound, fewer sparks and a small number in `color`. */
+  quiet = false,
 ): void {
   // Nothing reaches a foe under the floor.
   if (e.dead || e.hidden) return;
@@ -62,6 +65,8 @@ export function damageEnemy(
   if (world.evolved.frost && e.chill > 0) amount *= EVOLUTIONS.frost.brittle;
   // Overload: a shocked foe takes more from everything.
   if (e.shockUntil > world.time) amount *= ASPECTS.overload.damage;
+  // Ignite: so does a burning one.
+  if (e.burning && e.burning.until > world.time && world.aspects.fireball === 'ignite') amount *= ASPECTS.ignite.damage;
   if ((e.elite || e.kind === 'boss') && hasRelic(world, 'huntersMark')) amount *= RELIC_TUNING.markDamage;
   // Absolute Zero: what it froze shatters easily.
   amount *= zeroBrittle(world, e);
@@ -88,19 +93,19 @@ export function damageEnemy(
   const collapses = e.kind === 'rattler' && (spell === 'bolt' || spell === 'lightning');
   if (e.hp > 0 && e.hp - amount <= 0 && !collapses) stats.kills++;
   e.hp -= amount;
-  e.flash = 0.12;
+  e.flash = quiet ? 0.05 : 0.12;
   const arch = ARCHETYPE[e.kind];
   const knockScale = arch === 'boss' ? 0.05 : arch === 'brute' ? 0.4 : arch === 'rival' ? 0.3 : 1;
   e.kx += knockX * knockScale;
   e.ky += knockY * knockScale;
-  burst(world, hitX, hitY, color, 5, 180, { size: 2.5, life: 0.3 });
-  floater(world, hitX + (world.rng() - 0.5) * 12, hitY - e.r, String(Math.round(amount)), '#ffffff', {
-    size: 13,
+  burst(world, hitX, hitY, color, quiet ? 2 : 5, quiet ? 90 : 180, { size: 2.5, life: 0.3 });
+  floater(world, hitX + (world.rng() - 0.5) * 12, hitY - e.r, String(Math.round(amount)), quiet ? color : '#ffffff', {
+    size: quiet ? 11 : 13,
     life: 0.55,
     vy: -70,
     damageNumber: true,
   });
-  world.sfx('hit');
+  if (!quiet) world.sfx('hit');
   if (e.hp <= 0) {
     if (collapses) collapse(world, e);
     else killEnemy(world, e);
@@ -132,6 +137,8 @@ export function killEnemy(world: World, e: Enemy): void {
   for (const s of e.segments) burst(world, s.x, s.y, bodyColor, 3, 160, { size: 3, life: 0.5 });
   dropCrystals(world, e.x, e.y, e.xp, isBoss ? 30 : 0);
   if (e.elite) world.recap.elitesSlain++;
+  // Poison it carried spreads, and a foe dying in a Blightbloom cloud sprouts another.
+  onSporeDeath(world, e);
   // Shatter: a foe that dies in a Frost Field bursts against its neighbours next step.
   if (world.aspects.frost === 'shatter' && !isBoss && frostAt(world, e.x, e.y, e.r * 0.5)) {
     world.shatters.push({ x: e.x, y: e.y, damage: e.maxHp * ASPECTS.shatter.share });
