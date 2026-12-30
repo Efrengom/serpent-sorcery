@@ -27,6 +27,7 @@ export function choiceContext(world: World, level: number): ChoiceContext {
     duoPool: world.duoPool,
     banished: world.banished,
     overcharge: world.overcharge,
+    learnable: world.learnable,
     mutations: world.mutations,
   };
 }

@@ -5,7 +5,7 @@ import type { WizardId } from './wizards';
  * can name them without loading the run (ultimates.ts re-exports all of this).
  */
 
-export type UltimateId = 'starfall' | 'absoluteZero' | 'bastion' | 'maelstrom';
+export type UltimateId = 'starfall' | 'absoluteZero' | 'bastion' | 'maelstrom' | 'pandemic' | 'wildfire';
 
 export const ULTIMATES = {
   starfall: {
@@ -60,6 +60,48 @@ export const ULTIMATES = {
     damage: 45,
     share: 0.04,
     chains: 2,
+  },
+  pandemic: {
+    wizard: 'sporefang',
+    name: 'Pandemic',
+    description: 'Every foe in view is infected with heavy poison for 3 s, chokes (stunned for 1.5 s, which interrupts shooters) and is slowed while it lasts. Infected foes that die infect others nearby.',
+    color: '#b4e04a',
+    cooldown: 60,
+    duration: 3,
+    /** Poison a second: flat plus a share of a non-boss foe's max health. */
+    dps: 30,
+    share: 0.06,
+    /** Seconds each infected foe is stunned, then the share of its speed it keeps while infected. */
+    stun: 1.5,
+    slow: 0.6,
+    /** How far an infected foe's death spreads it, its share of the rate, and for how long. */
+    spreadRadius: 160,
+    spreadShare: 0.85,
+    spreadTime: 4,
+  },
+  wildfire: {
+    wizard: 'cinderscale',
+    name: 'Wildfire',
+    description: 'A wave of flame sweeps the view, throwing foes back, stunning them for 1.5 s and setting them alight (the burning are slowed), and your body trails fire for 6 s.',
+    color: '#ff8a3c',
+    cooldown: 60,
+    duration: 6,
+    /** Seconds the wave takes to cross the view; foes catch fire as it reaches them, taking a blow and then burning. */
+    sweep: 0.9,
+    damage: 60,
+    share: 0.12,
+    /** The wave's shove, the stun it gives, and the share of its speed a burning foe keeps. */
+    shove: 320,
+    stun: 1.5,
+    slow: 0.6,
+    dps: 8,
+    burnShare: 0.01,
+    burnTime: 5,
+    /** The fire the body leaves: every so often, a patch of this radius, lasting this long, burning this much a second. */
+    every: 0.1,
+    trailRadius: 36,
+    trailLife: 2.5,
+    trailDps: 14,
   },
 } as const satisfies Record<UltimateId, { wizard: WizardId; name: string; description: string; color: string; cooldown: number; duration: number; [tuning: string]: unknown }>;
 

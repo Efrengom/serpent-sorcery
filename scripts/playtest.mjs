@@ -194,11 +194,33 @@ const shapes = {
       const a = (dir * i * Math.PI * 2) / 32;
       return { x: x + Math.cos(a) * r + jitter(), y: y + Math.sin(a) * r + jitter() };
     }),
-  scribble: (x, y) =>
-    Array.from({ length: 60 }, (_, i) => {
-      const t = i / 59;
-      const a = t * Math.PI * 7;
-      return { x: x + Math.cos(a) * (14 + t * 60), y: y + Math.sin(a) * (14 + t * 60) };
+  // A pentagram drawn in one go: five sharp corners, which no sigil accepts.
+  scribble: (x, y) => {
+    const star = [0, 2, 4, 1, 3, 0].map((i) => ({ x: x + Math.cos(-Math.PI / 2 + (i * 2 * Math.PI) / 5) * 70, y: y + Math.sin(-Math.PI / 2 + (i * 2 * Math.PI) / 5) * 70 }));
+    const pts = [];
+    for (let i = 1; i < star.length; i++)
+      for (let k = 0; k < 12; k++)
+        pts.push({ x: star[i - 1].x + ((star[i].x - star[i - 1].x) * k) / 12 + jitter(), y: star[i - 1].y + ((star[i].y - star[i - 1].y) * k) / 12 + jitter() });
+    pts.push(star[star.length - 1]);
+    return pts;
+  },
+  // A square, started at the top left and drawn clockwise, ending a little past where it began.
+  square: (x, y, size = 100) => {
+    const corners = [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0.08]].map(([cx, cy]) => ({ x: x + cx * size, y: y + cy * size }));
+    const pts = [];
+    for (let i = 1; i < corners.length; i++)
+      for (let k = 0; k < 12; k++)
+        pts.push({ x: corners[i - 1].x + ((corners[i].x - corners[i - 1].x) * k) / 12 + jitter(), y: corners[i - 1].y + ((corners[i].y - corners[i - 1].y) * k) / 12 + jitter() });
+    pts.push(corners[corners.length - 1]);
+    return pts;
+  },
+  // A spiral winding outward from the middle, two and a half turns.
+  spiral: (x, y, r = 70, dir = 1) =>
+    Array.from({ length: 90 }, (_, i) => {
+      const t = i / 89;
+      const a = dir * t * Math.PI * 5;
+      const rad = r * (0.08 + 0.92 * t);
+      return { x: x + Math.cos(a) * rad + jitter(), y: y + Math.sin(a) * rad + jitter() };
     }),
   triangle: (x, y, r = 70) => {
     const corners = [0, 1, 2, 3].map((i) => ({ x: x + Math.cos(-Math.PI / 2 + (i * 2 * Math.PI) / 3) * r, y: y + Math.sin(-Math.PI / 2 + (i * 2 * Math.PI) / 3) * r }));
@@ -219,8 +241,8 @@ const shapes = {
     return pts;
   },
 };
-const SIGIL_OF = { ward: 'triangle', frost: 'zigzag' };
-const SPELL_NAME = { ward: 'Arcane Ward', frost: 'Frost Field' };
+const SIGIL_OF = { ward: 'triangle', frost: 'zigzag', fireball: 'square', sporeburst: 'spiral' };
+const SPELL_NAME = { ward: 'Arcane Ward', frost: 'Frost Field', fireball: 'Fireball', sporeburst: 'Sporeburst' };
 
 async function stroke(points, durationMs = 300, midHook) {
   await page.mouse.move(points[0].x, points[0].y);
@@ -771,11 +793,13 @@ try {
     const castNew = async (spell) => {
       await page.evaluate((spell) => (window.__serpent.debug().world.cooldowns[spell] = 0), spell);
       if (spell === 'ward') await stroke(shapes.triangle(900, 380), 450);
+      else if (spell === 'fireball') await stroke(shapes.square(900, 380, 110), 500);
+      else if (spell === 'sporeburst') await stroke(shapes.spiral(900, 380, 70), 700);
       else await stroke(shapes.zigzag(250, 260), 450);
       await sleep(40);
       return page.evaluate(() => {
         const w = window.__serpent.debug().world;
-        return { ward: w.ward ? w.ward.charges : 0, frost: w.frostFields.length, texts: w.floaters.filter((f) => f.screen).map((f) => f.text) };
+        return { ward: w.ward ? w.ward.charges : 0, frost: w.frostFields.length, fireball: w.fireballs.length + w.flames.length, sporeburst: w.sporePods.length + w.sporeClouds.length, texts: w.floaters.filter((f) => f.screen).map((f) => f.text) };
       });
     };
     const first = await learnAt(3);
@@ -784,13 +808,13 @@ try {
     check('level 3 offers a new sigil card, and picking it teaches the sigil', !!first.picked && !!learned1 && first.picked === SPELL_NAME[learned1], { first, known: known1 });
     await page.screenshot({ path: path.join(OUT, '09-learned-sigil.png') });
     const c1 = learned1 ? await castNew(learned1) : null;
-    check(`a real ${SIGIL_OF[learned1] ?? 'new'} stroke now casts ${SPELL_NAME[learned1] ?? 'it'}`, !!c1 && c1.texts.includes(`${SPELL_NAME[learned1]}!`) && (learned1 === 'ward' ? c1.ward > 0 : c1.frost > 0), c1 ?? {});
+    check(`a real ${SIGIL_OF[learned1] ?? 'new'} stroke now casts ${SPELL_NAME[learned1] ?? 'it'}`, !!c1 && c1.texts.includes(`${SPELL_NAME[learned1]}!`) && c1[learned1 === 'ward' ? 'ward' : learned1] > 0, c1 ?? {});
     const second = await learnAt(6);
     const known2 = await page.evaluate(() => [...window.__serpent.debug().world.known]);
     const learned2 = known2.find((k) => (k === 'ward' || k === 'frost') && k !== learned1);
     check('level 6 teaches the other new sigil', !!learned2 && known2.length === 5, { second, known: known2 });
     const c2 = learned2 ? await castNew(learned2) : null;
-    check(`a real ${SIGIL_OF[learned2] ?? 'new'} stroke casts ${SPELL_NAME[learned2] ?? 'it'}`, !!c2 && c2.texts.includes(`${SPELL_NAME[learned2]}!`) && (learned2 === 'ward' ? c2.ward > 0 : c2.frost > 0), c2 ?? {});
+    check(`a real ${SIGIL_OF[learned2] ?? 'new'} stroke casts ${SPELL_NAME[learned2] ?? 'it'}`, !!c2 && c2.texts.includes(`${SPELL_NAME[learned2]}!`) && c2[learned2 === 'ward' ? 'ward' : learned2] > 0, c2 ?? {});
     t = await state();
     const hudCards = await page.evaluate(() => document.querySelectorAll('.spell-card').length);
     check('the HUD shows all five learned spells', hudCards === 5, { hudCards });
@@ -942,7 +966,8 @@ try {
       s.heading = 0;
       w.portals.push({ x: 560, y: 330 + 190 / 4.4, kind: 'brute', t: 0, duration: 0.05 });
     });
-    await sleep(150);
+    // Wait for the brute itself: a fixed 150 ms sleep was flaky on a busy machine.
+    await page.waitForFunction(() => window.__serpent.debug().world.enemies.some((e) => e.kind === 'brute'), { timeout: 5000 });
     const bruteHp = await page.evaluate(() => {
       const w = window.__serpent.debug().world;
       const b = w.enemies.find((e) => e.kind === 'brute');
@@ -2240,7 +2265,7 @@ try {
     await stroke(along([at(0.3, 0.2), at(0.6, 0.2), at(0.6, 0.8), at(0.3, 0.8), at(0.3, 0.2)], 10), 500);
     await sleep(150);
     const square = await verdict();
-    check('practice: a square drawn for the triangle explains what it missed', square.head === 'Unclear' && /4 corners; a triangle has 3/.test(square.detail ?? ''), square);
+    check('practice: a square drawn for the triangle is read as a Square and explains what the triangle missed', /^Read as Square, not Triangle/.test(square.head ?? '') && /4 corners; a triangle has 3/.test(square.detail ?? ''), square);
     await page.screenshot({ path: path.join(OUT, '19-practice-square.png') });
     await stroke(along([at(0.45, 0.15), at(0.68, 0.8), at(0.22, 0.8), at(0.45, 0.15)], 12), 500);
     await sleep(150);
@@ -3675,6 +3700,145 @@ try {
     await cdp.detach();
     await browser.defaultBrowserContext().clearPermissionOverrides();
     await page.evaluate((k, v) => (v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v)), SAVE_KEY, original);
+    await page.goto(`${URL}?nosites`, { waitUntil: 'networkidle0' });
+  }
+
+  // ============================================================== Part W: the new wizards
+  // Sporefang and Cinderscale unlocked through the save's bestiary; the setup screen lists six
+  // wizards and fits whole at 1280x720; each wizard casts its own spell with a real stroke over a
+  // crowd and its ultimate with the real Space key. A temporary profile only, restored after.
+  {
+    const wizSaved = await page.evaluate((k) => localStorage.getItem(k), SAVE_KEY);
+    await page.setViewport({ width: 1280, height: 720, hasTouch: false, isMobile: false });
+    const setWizard = async (wizard) => {
+      await page.goto(`${URL}?nosites`, { waitUntil: 'networkidle0' });
+      await page.evaluate(
+        ([k, wizard]) => {
+          const sv = JSON.parse(localStorage.getItem(k) || 'null') || {};
+          const r = sv.records || {};
+          sv.records = Object.assign(r, { bestTime: 400, bestLevel: 20, bossKills: 3, totalRuns: Math.max(r.totalRuns || 0, 5), bestiary: Object.assign(r.bestiary || {}, { sporemaw: 1, pyrecoil: 1 }) });
+          sv.settings = Object.assign(sv.settings || {}, { wizard });
+          localStorage.setItem(k, JSON.stringify(sv));
+        },
+        [SAVE_KEY, wizard],
+      );
+      await page.goto(`${URL}?nosites`, { waitUntil: 'networkidle0' });
+    };
+    const crowdAt = (n, ahead) =>
+      page.evaluate(
+        async ([n, ahead]) => {
+          const g = window.__serpent;
+          const w = g.debug().world;
+          const { spawnEnemy } = await import('/src/game/enemies.ts');
+          w.stats.maxHp = 5000;
+          w.hp = 5000;
+          w.invuln = 1e9;
+          w.spawnAcc = -1e9;
+          w.snake.reset(w.map.start.x, w.map.start.y, -Math.PI / 2);
+          const cx = w.map.start.x;
+          const cy = w.map.start.y - ahead;
+          for (const e of w.enemies) e.dead = true;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2;
+            const e = spawnEnemy(w, 'brute', cx + Math.cos(a) * 55, cy + Math.sin(a) * 40);
+            e.elite = null;
+            e.shield = 0;
+            e.hp = e.maxHp = 600;
+          }
+          return g.renderer.worldToScreen({ x: cx, y: cy });
+        },
+        [n, ahead],
+      );
+    const counts = () =>
+      page.evaluate(() => {
+        const w = window.__serpent.debug().world;
+        const live = w.enemies.filter((e) => !e.dead);
+        return {
+          wizard: w.wizard,
+          ult: w.ult.id,
+          known: [...w.known],
+          foes: live.length,
+          poisoned: live.filter((e) => e.poison && e.poison.until > w.time).length,
+          burning: live.filter((e) => e.burning && e.burning.until > w.time).length,
+          clouds: w.sporeClouds.length,
+          flames: w.flames.length,
+          casts: { sporeburst: w.recap.spells.sporeburst?.casts ?? 0, fireball: w.recap.spells.fireball?.casts ?? 0 },
+        };
+      });
+    const startAs = async (wizard) => {
+      await setWizard(wizard);
+      await page.keyboard.press('Enter');
+      await runUp();
+      await sleep(700);
+    };
+
+    // The setup screen: six wizards, two unlocked by the bestiary, all of it whole in 1280x720.
+    await setWizard('arcanist');
+    await clickButton('Wizard');
+    await sleep(600);
+    const setup = await page.evaluate(() => {
+      const sc = document.querySelector('.screen.setup');
+      const cards = [...document.querySelectorAll('.wizard-card')];
+      const begin = [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Begin'));
+      const r = begin?.getBoundingClientRect();
+      const doc = document.scrollingElement;
+      return {
+        names: cards.map((c) => c.querySelector('.wizard-name')?.textContent),
+        locked: cards.filter((c) => c.disabled).length,
+        over: sc ? sc.scrollHeight - sc.clientHeight : -1,
+        wide: sc ? sc.scrollWidth - sc.clientWidth : -1,
+        docOver: doc.scrollHeight - innerHeight,
+        beginInView: !!r && r.top >= 0 && r.bottom <= innerHeight,
+        cardsInView: cards.every((c) => {
+          const b = c.getBoundingClientRect();
+          return b.top >= 0 && b.bottom <= innerHeight && b.right <= innerWidth;
+        }),
+      };
+    });
+    await page.screenshot({ path: path.join(OUT, '10-setup-six-wizards.png') });
+    check('the setup screen lists six wizards, with Sporefang and Cinderscale unlocked by the bestiary', setup.names.length === 6 && setup.names.includes('Sporefang') && setup.names.includes('Cinderscale') && setup.locked === 0, setup);
+    check('the setup screen fits whole at 1280x720: no scrolling, every card and Begin in view', setup.over <= 1 && setup.wide <= 1 && setup.docOver <= 1 && setup.beginInView && setup.cardsInView, setup);
+
+    // Sporefang: a real spiral over a crowd, then Pandemic with the real Space key.
+    await startAs('sporefang');
+    let c = await counts();
+    check('Sporefang starts with Sporeburst and the Pandemic ultimate', c.wizard === 'sporefang' && c.known.includes('sporeburst') && c.ult === 'pandemic', c);
+    let at = await crowdAt(6, 260);
+    await page.evaluate(() => (window.__serpent.debug().world.cooldowns.sporeburst = 0));
+    await stroke(shapes.spiral(at.x, at.y, 60), 520);
+    await sleep(2200);
+    c = await counts();
+    check('a real spiral casts Sporeburst onto the crowd: a cloud, and foes poisoned', c.casts.sporeburst >= 1 && c.poisoned >= 3, c);
+    await page.screenshot({ path: path.join(OUT, '11-sporeburst.png') });
+    at = await crowdAt(10, 200);
+    await page.evaluate(() => (window.__serpent.debug().world.ult.cooldown = 0));
+    await sleep(100);
+    await page.keyboard.press('Space');
+    await sleep(500);
+    c = await counts();
+    check('Space casts Pandemic: every foe in view is poisoned', c.foes >= 10 && c.poisoned >= c.foes - 1, c);
+
+    // Cinderscale: a real square, then Wildfire.
+    await startAs('cinderscale');
+    c = await counts();
+    check('Cinderscale starts with Fireball and the Wildfire ultimate', c.wizard === 'cinderscale' && c.known.includes('fireball') && c.ult === 'wildfire', c);
+    at = await crowdAt(6, 260);
+    await page.evaluate(() => (window.__serpent.debug().world.cooldowns.fireball = 0));
+    await stroke(shapes.square(at.x - 50, at.y - 50, 100), 420);
+    await sleep(1100);
+    c = await counts();
+    check('a real square casts Fireball onto the crowd: foes alight and fire on the ground', c.casts.fireball >= 1 && c.burning >= 3 && c.flames > 0, c);
+    await page.screenshot({ path: path.join(OUT, '12-fireball.png') });
+    at = await crowdAt(10, 200);
+    await page.evaluate(() => (window.__serpent.debug().world.ult.cooldown = 0));
+    await sleep(100);
+    await page.keyboard.press('Space');
+    await sleep(1500);
+    c = await counts();
+    check('Space casts Wildfire: every foe in view alight, and the trail laid', c.foes >= 10 && c.burning >= c.foes - 1 && c.flames > 0, c);
+    await page.screenshot({ path: path.join(OUT, '13-wildfire.png') });
+
+    await page.evaluate((k, v) => (v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v)), SAVE_KEY, wizSaved);
     await page.goto(`${URL}?nosites`, { waitUntil: 'networkidle0' });
   }
 

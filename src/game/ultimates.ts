@@ -2,6 +2,8 @@ import { inView } from './camera';
 import { BUFFS, SNAKE, SPELLS, ULTIMATE } from './config';
 import { damageEnemy, enemyDistance, enemyHitTest } from './combat';
 import { addShake, burst, floater, hitStop } from './effects';
+import { afflict, slowFoe } from './afflictions';
+import { addFlame } from './fireball';
 import { dist2, TAU } from './math';
 import type { Enemy, World } from './world';
 import { ULTIMATES } from './ultimate-info';
@@ -38,6 +40,7 @@ export function castUltimate(world: World): boolean {
   u.next = 0;
   u.flash = 1;
   u.ready = false;
+  u.casts++;
   world.recap.spells.ultimate.casts++;
   const s = world.snake;
   const def = ULTIMATES[u.id];
@@ -49,6 +52,12 @@ export function castUltimate(world: World): boolean {
   } else if (u.id === 'bastion') {
     u.active = ULTIMATES.bastion.duration;
     world.hp = Math.min(world.stats.maxHp, world.hp + world.stats.maxHp * ULTIMATES.bastion.heal);
+  } else if (u.id === 'pandemic') {
+    pandemic(world);
+  } else if (u.id === 'wildfire') {
+    u.active = ULTIMATES.wildfire.duration;
+    // The wave of flame crosses the whole view: its ring is drawn over the sweep.
+    world.ultRings.push({ x: s.x, y: s.y, t: 0, life: ULTIMATES.wildfire.sweep, r: Math.hypot(world.camera.viewW, world.camera.viewH), color: def.color });
   } else {
     u.active = ULTIMATES.maelstrom.duration;
   }
@@ -79,6 +88,58 @@ function absoluteZero(world: World): void {
     burst(world, p.x, p.y, cfg.color, 4, 120, { kind: 'shard', size: 2.5, life: 0.4 });
     world.shots.splice(i, 1);
   }
+}
+
+/** Poison a second Pandemic gives a foe: flat (with spell damage) plus a share of a non-boss foe's max health. */
+function plagueDps(world: World, e: Enemy): number {
+  const cfg = ULTIMATES.pandemic;
+  const empower = world.buffs.empower > 0 ? BUFFS.empower.damage : 1;
+  return (cfg.dps * world.stats.damageMult * empower + (e.kind === 'boss' ? 0 : e.maxHp * cfg.share)) * world.stats.afflictionMult;
+}
+
+/** Pandemic: every foe in view is infected with heavy poison (and the infected spread it when they die: sporeburst.ts). */
+function pandemic(world: World): void {
+  const cfg = ULTIMATES.pandemic;
+  world.ult.active = cfg.duration;
+  for (const e of world.enemies) {
+    if (!alive(e) || !inView(world.camera, e.x, e.y, 60)) continue;
+    afflict(world, e, 'poison', plagueDps(world, e), cfg.duration, 'ultimate');
+    // The infected choke: stunned (interrupting shooters), then slowed while the infection lasts.
+    if (e.kind !== 'boss') e.stunned = Math.max(e.stunned, cfg.stun);
+    slowFoe(world, e, cfg.slow, cfg.duration + cfg.stun);
+    burst(world, e.x, e.y, cfg.color, 6, 120, { kind: 'glow', size: 6, life: 0.5 });
+  }
+}
+
+/** Wildfire's wave: foes the sweeping front has reached are hurt once and set alight, then burn. */
+function wildfireSweep(world: World): void {
+  const cfg = ULTIMATES.wildfire;
+  const s = world.snake;
+  const reach = Math.hypot(world.camera.viewW, world.camera.viewH) * Math.min(1, world.ult.t / cfg.sweep);
+  const empower = world.buffs.empower > 0 ? BUFFS.empower.damage : 1;
+  for (const e of world.enemies) {
+    if (!alive(e) || !inView(world.camera, e.x, e.y, 60) || dist2(e.x, e.y, s.x, s.y) > reach * reach) continue;
+    // Once per foe per cast: a foe already burning (harder, from Fireball) is still hit only once.
+    if (e.lastWaveId === world.ult.casts) continue;
+    e.lastWaveId = world.ult.casts;
+    const dps = (cfg.dps * world.stats.damageMult * empower + (e.kind === 'boss' ? 0 : e.maxHp * cfg.burnShare)) * world.stats.afflictionMult;
+    const d = Math.sqrt(dist2(e.x, e.y, s.x, s.y)) || 1;
+    damageEnemy(world, e, hitFor(world, e, cfg.damage, cfg.share), 'ultimate', cfg.color, e.kind === 'boss' ? 0 : ((e.x - s.x) / d) * cfg.shove, e.kind === 'boss' ? 0 : ((e.y - s.y) / d) * cfg.shove);
+    if (!e.dead) {
+      afflict(world, e, 'burning', dps, cfg.burnTime, 'ultimate');
+      // The wave throws foes back and stuns them; the burning are slowed.
+      if (e.kind !== 'boss') e.stunned = Math.max(e.stunned, cfg.stun);
+      slowFoe(world, e, cfg.slow, cfg.burnTime);
+    }
+    burst(world, e.x, e.y, cfg.color, 8, 200, { size: 3, life: 0.4 });
+  }
+}
+
+/** Wildfire's trail: the serpent leaves burning ground behind it as it goes (never burning itself). */
+function wildfireTrail(world: World): void {
+  const cfg = ULTIMATES.wildfire;
+  const s = world.snake;
+  addFlame(world, s.x, s.y, cfg.trailRadius, cfg.trailLife, cfg.trailDps * world.stats.damageMult * world.stats.afflictionMult, 'ultimate');
 }
 
 /** True while Bastion keeps every blow off the serpent. */
@@ -134,6 +195,12 @@ export function updateUltimate(world: World, dt: number): void {
     while (u.next <= 0) {
       u.next += ULTIMATES.maelstrom.every;
       strike(world);
+    }
+  } else if (u.id === 'wildfire') {
+    if (u.t <= ULTIMATES.wildfire.sweep + dt) wildfireSweep(world);
+    while (u.next <= 0) {
+      u.next += ULTIMATES.wildfire.every;
+      wildfireTrail(world);
     }
   }
 }

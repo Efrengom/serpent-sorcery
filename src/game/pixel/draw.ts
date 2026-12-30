@@ -7,6 +7,7 @@ import type { BreakableLook, Hazard, Rect, Solid } from '../maps/types';
 import { angleDiff, clamp, mulberry32, TAU, type Vec } from '../math';
 import type { ViewOptions } from '../options';
 import type { PlayArea } from '../snake';
+import { fireballAt } from '../fireball';
 import { stormAngle, ULTIMATES } from '../ultimates';
 import { WIZARDS } from '../wizards';
 import { FINALE } from '../finale';
@@ -1059,6 +1060,11 @@ function drawEnemyStatus(ctx: CanvasRenderingContext2D, e: Enemy, time: number):
       px(ctx, x + Math.cos(a) * (R + 2), y - R - 3 + Math.sin(a) * 2, PX.crackHot);
     }
   }
+  if (e.slowed > 0 && !(e.stunned > 0)) {
+    // Slowed (Pandemic, Wildfire, Sporefang's poison): drag marks trailing under it.
+    const c = e.burning ? PX.flame1 : PX.green2;
+    for (let i = 0; i < 3; i++) px(ctx, x - R + i * R * 0.9, y + R + 2 + (i % 2), c, 2, 1);
+  }
   if (e.poison) {
     // Poisoned: green bubbles rising off it.
     for (let i = 0; i < 3; i++) {
@@ -1398,6 +1404,110 @@ export function drawNovas(ctx: CanvasRenderingContext2D, world: World): void {
   }
 }
 
+/**
+ * Sporeburst in pixels: pods arcing through the air, and clouds as a dithered green haze with a
+ * dotted rim and spores rising off it, growing in and thinning out at the end.
+ */
+export function drawSporeClouds(ctx: CanvasRenderingContext2D, world: World, t: number, quiet = false): void {
+  for (const c of world.sporeClouds) {
+    const x = Math.round(c.x / P);
+    const y = Math.round(c.y / P);
+    const grow = clamp(c.t / 0.3, 0, 1);
+    const k = grow * clamp((c.duration - c.t) / 0.6, 0, 1);
+    const R = Math.max(3, Math.round((c.radius * (0.7 + 0.3 * grow)) / P));
+    if (!visible(x, y, R + 4)) continue;
+    withArenaClip(ctx, () => {
+      ctx.beginPath();
+      ctx.arc(x, y, R, 0, TAU);
+      ctx.fillStyle = ditherPattern(ctx, PX.green0, k > 0.5 ? 0.4 : 0.22);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, R - 2, 0, TAU);
+      ctx.arc(x, y, R * 0.6, 0, TAU, true);
+      ctx.fillStyle = ditherPattern(ctx, PX.green1, 0.16 * k);
+      ctx.fill();
+    });
+    const spin = quiet ? 0 : t * 0.5 + c.seed;
+    pixels(ctx, circlePixels(x, y, R, (X, Y) => inArena(X, Y) && Math.floor((((Math.atan2(Y - y, X - x) + spin) % TAU) + TAU) / 0.3) % 3 === 0 && bayer(X, Y) < k + 0.2), PX.green2);
+    // Spores lifting off the cloud.
+    const motes: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      const ph = (quiet ? 0.3 : t * 0.4 + i / 9) % 1;
+      const a = c.seed + i * 2.4;
+      const d = R * (0.2 + 0.7 * ((i * 0.37) % 1));
+      const mx = Math.round(x + Math.cos(a) * d);
+      const my = Math.round(y + Math.sin(a) * d * 0.8 - ph * 7);
+      if (inArena(mx, my) && ph < 0.85) motes.push(mx, my);
+    }
+    pixels(ctx, motes, PX.green3);
+  }
+}
+
+/** Sporeburst's pods in flight, drawn over the foes. */
+export function drawSporeburst(ctx: CanvasRenderingContext2D, world: World, _t: number, _quiet = false): void {
+  for (const p of world.sporePods) {
+    const k = clamp(p.t / p.duration, 0, 1);
+    const x = (p.x0 + (p.x1 - p.x0) * k) / P;
+    const gy = (p.y0 + (p.y1 - p.y0) * k) / P;
+    const y = gy - Math.sin(k * Math.PI) * 14;
+    if (!visible(x, y, 8)) continue;
+    pixels(ctx, circlePixels(x, gy, 2, (X, Y) => bayer(X, Y) < 0.45), PX.ink);
+    pixels(ctx, circlePixels(x, y, 4, (X, Y) => bayer(X, Y) < 0.5), PX.green1);
+    disc(ctx, x, y, 2, PX.green2);
+    px(ctx, x, y - 1, PX.green3);
+  }
+}
+
+/**
+ * Fireball in pixels: burning ground (a dithered glow of flames edged in pale yellow, so it reads
+ * apart from the red fire foes leave), fireballs flying, embers, and a meteor falling over its mark.
+ */
+export function drawFlames(ctx: CanvasRenderingContext2D, world: World, t: number, quiet = false): void {
+  for (const g of world.flames) {
+    const x = g.x / P;
+    const y = g.y / P;
+    const R = Math.max(3, Math.round(g.r / P));
+    if (!visible(x, y, R + 4)) continue;
+    const fade = clamp((g.life - g.t) / (g.life * 0.35), 0, 1);
+    ctx.beginPath();
+    ctx.arc(Math.round(x), Math.round(y), R, 0, TAU);
+    ctx.fillStyle = ditherPattern(ctx, PX.flame0, fade > 0.6 ? 0.34 : fade > 0.25 ? 0.2 : 0.1);
+    ctx.fill();
+    pixels(ctx, circlePixels(x, y, R, (X, Y) => inArena(X, Y) && (X + Y) % 3 === 0 && bayer(X, Y) < fade), PX.flame1);
+    if (fade > 0.25) {
+      const frame = quiet ? 0 : Math.floor(t * 10 + g.x * 0.1) % FLAME_FRAMES;
+      blit(ctx, flame(frame), x - R * 0.25, y - 2);
+      if (R > 7) blit(ctx, flame((frame + 1) % FLAME_FRAMES), x + R * 0.35, y);
+      if (R > 12) blit(ctx, flame((frame + 2) % FLAME_FRAMES), x - R * 0.1, y + R * 0.4);
+    }
+  }
+}
+
+/** Fireballs in flight, embers and a meteor falling over its mark, drawn over the foes. */
+export function drawFireball(ctx: CanvasRenderingContext2D, world: World, _t: number, _quiet = false): void {
+  for (const f of world.fireballs) {
+    const at = fireballAt(f);
+    const x = at.x / P;
+    const gy = at.y / P;
+    const y = (at.y - at.height) / P;
+    if (!visible(x, y, 16)) continue;
+    const r = f.ember ? 2 : f.meteor ? 5 : 3;
+    if (f.meteor) {
+      // The blast's mark on the ground, closing in as the meteor falls.
+      const k = clamp(f.t / f.duration, 0, 1);
+      const R = Math.round(((world.stats.fireRadius * 1.45) / P) * (1.15 - 0.15 * k));
+      pixels(ctx, circlePixels(x, gy, R, (X, Y) => (X + Y) % 2 === 0), PX.flame1);
+      pixels(ctx, circlePixels(x, gy, Math.max(1, R * k), (X, Y) => bayer(X, Y) < 0.5), PX.flame0);
+      pixels(ctx, linePixels(x, y, x + 8, y - 36, (i) => i % 2 === 0), PX.flame0);
+    } else {
+      pixels(ctx, circlePixels(x, gy, 2, (X, Y) => bayer(X, Y) < 0.45), PX.ink);
+    }
+    pixels(ctx, circlePixels(x, y, r + 2, (X, Y) => bayer(X, Y) < 0.5), PX.flame0);
+    disc(ctx, x, y, r, PX.flame1);
+    disc(ctx, x, y, Math.max(1, r - 2), PX.flame2);
+  }
+}
+
 /** The ultimates in pixels: cast waves, Bastion's gilded body, Maelstrom's storm ring, Starfall's stars and their marks. */
 export function drawUltimatePixel(ctx: CanvasRenderingContext2D, world: World, t: number, quiet = false): void {
   for (const r of world.ultRings) {
@@ -1416,6 +1526,14 @@ export function drawUltimatePixel(ctx: CanvasRenderingContext2D, world: World, t
     const gold = ULTIMATES.bastion.color;
     pixels(ctx, circlePixels(s.x / P, s.y / P, (SNAKE.headRadius * 1.9) / P, keep), gold);
     for (let i = 0; i < s.segments.length; i += 2) pixels(ctx, circlePixels(s.segments[i].x / P, s.segments[i].y / P, 7, keep), gold);
+  }
+  if (u.active > 0 && u.id === 'wildfire') {
+    // The body wreathed in flame, flickering out as the ultimate ends.
+    const fade = Math.min(1, u.active / 0.8);
+    const keep = (X: number, Y: number) => bayer(X, Y) < (quiet ? 0.4 : 0.3 + 0.2 * Math.sin(t * 11)) * fade;
+    const fire = ULTIMATES.wildfire.color;
+    pixels(ctx, circlePixels(s.x / P, s.y / P, (SNAKE.headRadius * 1.7) / P, keep), fire);
+    for (let i = 0; i < s.segments.length; i += 2) pixels(ctx, circlePixels(s.segments[i].x / P, s.segments[i].y / P, 6, keep), fire);
   }
   if (u.active > 0 && u.id === 'maelstrom') {
     const R = ULTIMATES.maelstrom.radius / P;

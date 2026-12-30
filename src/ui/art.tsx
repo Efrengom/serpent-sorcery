@@ -100,6 +100,14 @@ const ICONS = {
     rows: ['....w....', '.w..i..w.', '..w.i.w..', '...iii...', 'wiiiwiiiw', '...iii...', '..w.i.w..', '.w..i..w.', '....w....'],
     colors: { i: PX.ice2, w: PX.ice3 },
   },
+  spore: {
+    rows: ['...w.....', '..ggg..w.', '.ggwgg...', '..ggg.gg.', '.w...gwg.', '.....gg..', '.gg......', 'gwg..w...', '.gg......'],
+    colors: { g: PX.green1, w: PX.green3 },
+  },
+  ember: {
+    rows: ['....y....', '....yy...', '...yoy...', '..yooy.y.', '.yooroy..', '.yorrory.', '.yorrory.', '..yorry..', '...yyy...'],
+    colors: { y: PX.flame1, o: PX.flame0, r: PX.hostile2 },
+  },
   coil: {
     rows: ['..ttttt..', '.t.....t.', 't..kkk..t', 't.k...k.t', 't.k.r.k.t', 't..kkk..t', '.t.....t.', '..ttt.tt.', '......t..'],
     colors: { t: PX.teal2, k: PX.teal1, r: PX.hurt1 },
@@ -178,6 +186,8 @@ const UPGRADE_ICON: Record<string, IconName> = {
   regen: 'plus',
   wardRunes: 'triangle',
   deepFrost: 'snowflake',
+  virulence: 'spore',
+  kindling: 'ember',
   restore: 'potion',
   'over-power': 'star',
   'over-vigor': 'heart',
@@ -327,6 +337,7 @@ export function Shard({ scale = 2 }: { scale?: number }) {
 
 // ---------------------------------------------------------------- pixel sigils
 
+/** The pixels of a sample sigil, by spell. */
 function sigilPixels(spell: SpellId): [number, number][] {
   const out: [number, number][] = [];
   const seen = new Set<string>();
@@ -353,6 +364,19 @@ function sigilPixels(spell: SpellId): [number, number][] {
     line(0, 3, 3, 10);
     line(3, 10, 6, 2);
     line(6, 2, 10, 9);
+  } else if (spell === 'fireball') {
+    line(1, 1, 10, 1);
+    line(10, 1, 10, 10);
+    line(10, 10, 1, 10);
+    line(1, 10, 1, 1);
+  } else if (spell === 'sporeburst') {
+    // Winds outward from the middle, one and three quarter turns, so the rings stay apart.
+    for (let i = 0; i <= 80; i++) {
+      const u = i / 80;
+      const a = Math.PI + u * 1.75 * Math.PI * 2;
+      const r = 0.5 + u * 5;
+      add(Math.round(5.5 + Math.cos(a) * r), Math.round(5.5 + Math.sin(a) * r));
+    }
   } else {
     for (let i = 0; i <= 48; i++) {
       const a = -Math.PI / 2 + (i / 48) * Math.PI * 2;

@@ -20,6 +20,8 @@
   --gold: #ffd45e;
   --ward: #e6d8ff;
   --ice: #7fb2ff;
+  --spore: #c4e84a;
+  --fire: #ffa84a;
   --coil: #2fd3b5;
   --violet: #d6c4ff;
   --hostile: #ff5a36;
@@ -3059,6 +3061,29 @@ kbd {
   .howto .tips {
     margin: 14px 0;
   }
+  /* Seven sigils in the Draw card: tighter rows so the page still fits. */
+  .howto .howto-card {
+    padding: 12px 16px;
+  }
+  .howto .sigil-list {
+    gap: 5px;
+  }
+  .howto .sigil-row {
+    padding: 3px 8px;
+    gap: 8px;
+  }
+  .howto .sigil-row svg,
+  .howto .sigil-row .sigil-px {
+    width: 36px;
+    height: 36px;
+  }
+  .howto .sigil-row div {
+    font-size: 0.82rem;
+    line-height: 1.25;
+  }
+  .howto .sigil-row span {
+    font-size: 0.74rem;
+  }
 }
 
 /* The Hall of Records fills a computer's screen. Everything in it is sized in --u: one CSS pixel
@@ -5621,5 +5646,300 @@ kbd {
   }
   .app .save-compare > div + div > dt {
     margin-top: 6px;
+  }
+}
+
+/* ---------------------------------------------------------------- six or seven spells in the HUD */
+
+/* Past five spells the cards tighten so a full hand still fits beside the clock. */
+.hud-right.packed {
+  gap: 6px;
+}
+
+.hud-right.packed .spell-card {
+  width: 104px;
+  padding: 0 4px 0 4px;
+  gap: 4px;
+}
+
+.hud-right.packed .spell-card svg,
+.hud-right.packed .spell-card .sigil-px {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+
+.hud-right.packed .spell-text {
+  padding-right: 0;
+  overflow: visible;
+}
+
+/* A name wraps to a second line rather than being clipped. */
+.hud-right.packed .spell-name {
+  font-size: 9.5px;
+  line-height: 1.1;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
+@media (max-width: 1240px) {
+  .hud-right.packed .spell-card {
+    width: 46px;
+  }
+}
+
+@media (max-width: 559px), (max-height: 500px) {
+  .hud-right.packed {
+    gap: 3px;
+  }
+  .hud-right.packed .spell-card {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* ---------------------------------------------------------------- desktop setup screen: six wizards, no scrolling */
+
+@media (min-width: 900px) and (min-height: 501px) {
+  .app .screen.setup.phone-menu {
+    padding: 10px 24px 10px;
+    justify-content: flex-start;
+  }
+  .app .setup > .screen-title {
+    font-size: 1.7rem;
+    margin: 0 0 6px;
+  }
+  .app .setup .setup-grid {
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+    gap: 18px;
+    margin-bottom: 6px;
+  }
+  .app .setup .setup-head {
+    margin: 0 0 6px;
+    font-size: 0.95rem;
+  }
+  .app .setup .wizard-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .app .setup .wizard-card {
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr);
+    grid-template-areas:
+      'art name'
+      'art title'
+      'art sigils'
+      'perks perks'
+      'ult ult';
+    justify-items: start;
+    align-items: center;
+    gap: 1px 10px;
+    padding: 7px 10px 8px;
+    text-align: left;
+  }
+  .app .setup .wizard-card:hover:not(:disabled) {
+    transform: none;
+  }
+  .app .setup .wizard-portrait,
+  .app .setup .wizard-portrait.px {
+    grid-area: art;
+    width: 78px;
+    height: 45px;
+  }
+  .app .setup .wizard-name {
+    grid-area: name;
+    font-size: 0.8rem;
+  }
+  .app .setup .wizard-title {
+    grid-area: title;
+    font-size: 0.64rem;
+  }
+  .app .setup .wizard-sigils {
+    grid-area: sigils;
+    margin: 0;
+  }
+  .app .setup .wizard-sigils svg,
+  .app .setup .wizard-sigils .sigil-px {
+    width: 18px;
+    height: 18px;
+  }
+  .app .setup .wizard-perks,
+  .app .setup .wizard-lock {
+    grid-area: perks;
+    margin-top: 3px;
+    font-size: 0.66rem;
+    line-height: 1.25;
+  }
+  .app .setup .wizard-ult {
+    grid-area: ult;
+    font-size: 0.64rem;
+  }
+  .app .setup .curse-list {
+    gap: 5px;
+  }
+  .app .setup .curse {
+    padding: 5px 10px;
+    gap: 8px;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+  }
+  .app .setup .curse-box {
+    width: 18px;
+    height: 18px;
+    font-size: 0.7rem;
+  }
+  .app .setup .curse-text b {
+    font-size: 0.72rem;
+  }
+  .app .setup .curse-text span {
+    font-size: 0.66rem;
+    line-height: 1.2;
+  }
+  .app .setup .heat {
+    margin-top: 6px;
+  }
+  .app .setup .heat-desc {
+    font-size: 0.7rem;
+    margin: 4px 0 0;
+  }
+  .app .setup .heat-level {
+    font-size: 1.1rem;
+  }
+  .app .setup .atlas {
+    margin-top: 4px;
+    max-width: 1150px;
+  }
+  .app .setup .atlas-list {
+    gap: 8px;
+  }
+  .app .setup .atlas-card {
+    padding: 5px 8px;
+    gap: 1px;
+  }
+  .app .setup .atlas-map {
+    display: none;
+    margin-bottom: 2px;
+  }
+  .app .setup .atlas-depth {
+    font-size: 0.55rem;
+  }
+  .app .setup .atlas-name {
+    font-size: 0.78rem;
+  }
+  .app .setup .atlas-tip,
+  .app .setup .atlas-theme {
+    font-size: 0.62rem;
+    line-height: 1.25;
+  }
+  .app .setup .atlas-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .app .setup .atlas-actions .btn {
+    padding: 0.25em 0.5em;
+    font-size: 0.62rem;
+  }
+  .app .setup > .menu-buttons {
+    margin-top: 8px;
+    flex-shrink: 0;
+  }
+}
+
+/* Taller windows have the room for the maps' pictures. */
+@media (min-width: 900px) and (min-height: 861px) {
+  .app .setup .atlas-map {
+    display: block;
+    height: 64px;
+    object-fit: cover;
+  }
+}
+
+/* ---------------------------------------------------------------- phone setup: six wizards without scrolling */
+
+/* A phone held sideways: the wizards in three columns, two rows. */
+@media (max-height: 500px) and (min-width: 600px) {
+  .app .setup .wizard-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .app .setup .wizard-card {
+    padding: 5px 8px 6px;
+    gap: 0 8px;
+  }
+  .app .setup .wizard-perks,
+  .app .setup .wizard-lock {
+    margin-top: 2px;
+    font-size: 0.56rem;
+    line-height: 1.2;
+  }
+  .app .setup .wizard-ult {
+    font-size: 0.56rem;
+  }
+}
+
+/* A phone held upright: a little tighter, and the lock's progress line only on the roomier screens. */
+@media (max-width: 559px) {
+  .app .setup .wizard-list {
+    gap: 4px;
+  }
+  .app.pixel .setup .wizard-card {
+    padding: 3px 10px 4px;
+  }
+  .app .setup .wizard-sigils svg,
+  .app .setup .wizard-sigils .sigil-px {
+    width: 16px;
+    height: 16px;
+  }
+  .app .setup .wizard-perks,
+  .app .setup .wizard-lock {
+    margin-top: 1px;
+  }
+  .app .setup .wizard-lock small {
+    display: none;
+  }
+}
+@media (max-width: 559px) and (min-height: 800px) {
+  .app .setup .wizard-list {
+    gap: 8px;
+  }
+  .app .setup .wizard-lock small {
+    display: inline;
+  }
+}
+
+/* ---------------------------------------------------------------- phone practice: seven sigils sideways */
+@media (max-height: 500px) and (min-width: 600px) {
+  .app.pixel .practice.phone-menu .practice-target {
+    padding: 3px 5px 3px 4px;
+    gap: 3px;
+    font-size: 0.58rem;
+  }
+  .app .practice.phone-menu .practice-target svg {
+    width: 14px;
+    height: 14px;
+  }
+  .app .practice.phone-menu .practice-targets {
+    gap: 3px;
+  }
+  .app .practice.phone-menu .practice-shapes {
+    gap: 2px;
+  }
+  .app.pixel .practice.phone-menu .shape-row {
+    padding: 0 8px;
+  }
+  .app .practice.phone-menu .shape-row svg,
+  .app .practice.phone-menu .shape-row .sigil-px {
+    width: 16px;
+    height: 16px;
+  }
+  .app.pixel .practice.phone-menu .practice-verdict {
+    padding: 3px 8px;
+    gap: 1px 8px;
+  }
+  .app .practice.phone-menu .practice-panel {
+    gap: 3px;
+  }
+  .app .practice.phone-menu .shape-row:not(.focus) .shape-note {
+    display: none;
   }
 }

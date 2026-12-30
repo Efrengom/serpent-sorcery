@@ -4,6 +4,8 @@
  * across), times are in seconds, speeds in units per second.
  */
 
+import type { WizardId } from './wizards';
+
 export const ARENA = {
   /** The old one-screen arena: the default play area for a serpent with no map (unit tests). */
   width: 1400,
@@ -215,8 +217,14 @@ export const SNAKE = {
   aimMinDistance: 48,
 };
 
-export type SpellId = 'bolt' | 'lightning' | 'nova' | 'ward' | 'frost';
-export const SPELL_IDS: SpellId[] = ['bolt', 'lightning', 'nova', 'ward', 'frost'];
+export type SpellId = 'bolt' | 'lightning' | 'nova' | 'ward' | 'frost' | 'sporeburst' | 'fireball';
+export const SPELL_IDS: SpellId[] = ['bolt', 'lightning', 'nova', 'ward', 'frost', 'sporeburst', 'fireball'];
+
+/**
+ * Spells that belong to a wizard: they are only offered as new sigils (to any wizard) once that
+ * wizard is unlocked, and that wizard starts the run knowing it.
+ */
+export const SPELL_WIZARD: Partial<Record<SpellId, WizardId>> = { sporeburst: 'sporefang', fireball: 'cinderscale' };
 
 export const SPELLS = {
   bolt: {
@@ -282,6 +290,55 @@ export const SPELLS = {
     /** Where the field lands when you press on the serpent instead of aiming. */
     placeAhead: 170,
   },
+  sporeburst: {
+    name: 'Sporeburst',
+    cooldown: 6,
+    minCooldown: 3,
+    /** The pod's flight: speed, the longest it flies (so a far target lands short), and where it lands when you press on the serpent. */
+    podSpeed: 700,
+    podMaxRange: 560,
+    placeAhead: 260,
+    /** The cloud it bursts into: radius, seconds, and how often it poisons what is inside. */
+    radius: 100,
+    duration: 4,
+    tick: 0.5,
+    /** Poison a second, and for how long it lingers once refreshed (foes that leave the cloud keep it a while). */
+    poisonDps: 9,
+    poisonTime: 2.5,
+    /** The pod's own bang on landing: damage to foes within a small radius. */
+    podDamage: 14,
+    podRadius: 45,
+    /** A foe that dies poisoned bursts: within this reach others catch this share of its poison for this long. */
+    spreadRadius: 110,
+    spreadShare: 0.8,
+    spreadTime: 3,
+    /** Foes in the cloud are slowed to this share of their speed, for this long after each tick. */
+    slow: 0.55,
+    slowTime: 1,
+  },
+  fireball: {
+    name: 'Fireball',
+    cooldown: 5,
+    minCooldown: 2.5,
+    /** Flight speed, the longest it flies, and where it lands when you press on the serpent. */
+    speed: 780,
+    maxRange: 600,
+    placeAhead: 260,
+    /** Blast damage and radius, and the shove it gives. */
+    damage: 26,
+    radius: 80,
+    knockback: 220,
+    /** Seconds the blast staggers foes it hits (bosses shrug it off). */
+    stagger: 1,
+    /** Foes it sets alight burn this much a second for this long. */
+    burnDps: 8,
+    burnTime: 3.5,
+    /** The burning ground it leaves: radius, seconds and damage a second (it never hurts the serpent). */
+    groundRadius: 58,
+    groundLife: 3,
+    groundDps: 10,
+    groundTick: 0.5,
+  },
 } as const;
 
 /** The sigil for each spell, and a one-line summary for menus and level-up cards. */
@@ -291,6 +348,8 @@ export const SPELL_INFO: Record<SpellId, { shape: string; blurb: string }> = {
   nova: { shape: 'Circle', blurb: 'Shockwave around the snake. Dispels enemy shots.' },
   ward: { shape: 'Triangle', blurb: 'A shield that blocks the next hit and shoves foes back.' },
   frost: { shape: 'Zigzag', blurb: 'Freezing ground at your target slows foes and their shots.' },
+  sporeburst: { shape: 'Spiral', blurb: 'Lobs a pod that bursts into a poison cloud that slows foes. Foes that die poisoned spread it.' },
+  fireball: { shape: 'Square', blurb: 'A fireball that staggers and sets foes alight, and leaves burning ground.' },
 };
 
 /**
@@ -337,6 +396,28 @@ export const EVOLUTIONS = {
     description: 'Foes caught in the field freeze solid for 1.2s and take 40% more damage.',
     freezeTime: 1.2,
     brittle: 1.4,
+  },
+  sporeburst: {
+    name: 'Blightbloom',
+    requires: ['virulence', 'regen'],
+    description: 'Spore clouds drift toward foes, and every foe that dies in one sprouts a new cloud.',
+    /** How fast clouds drift, how large and long-lived a sprouted cloud is (share of the parent), how many clouds may exist, and how many generations may sprout. */
+    drift: 55,
+    sproutRadius: 0.75,
+    sproutDuration: 0.75,
+    maxClouds: 9,
+    generations: 2,
+  },
+  fireball: {
+    name: 'Meteor',
+    requires: ['kindling', 'potency'],
+    description: 'The fireball falls from above in a wider, harder blast and leaves a pool of fire.',
+    /** Seconds it takes to fall (the target is marked on the ground first), and its blast and pool, as shares of the Fireball's. */
+    fall: 0.55,
+    radius: 1.45,
+    damage: 1.4,
+    pool: 1.35,
+    poolLife: 1.8,
   },
 } as const;
 
@@ -401,8 +482,27 @@ export type AspectId =
   | 'mirror'
   | 'sanctuary'
   | 'shatter'
-  | 'permafrost';
-export const ASPECT_IDS: AspectId[] = ['ricochet', 'seeker', 'conductor', 'overload', 'implosion', 'shockwave', 'mirror', 'sanctuary', 'shatter', 'permafrost'];
+  | 'permafrost'
+  | 'creeping'
+  | 'virulent'
+  | 'cluster'
+  | 'ignite';
+export const ASPECT_IDS: AspectId[] = [
+  'ricochet',
+  'seeker',
+  'conductor',
+  'overload',
+  'implosion',
+  'shockwave',
+  'mirror',
+  'sanctuary',
+  'shatter',
+  'permafrost',
+  'creeping',
+  'virulent',
+  'cluster',
+  'ignite',
+];
 export const ASPECT_FROM_LEVEL = 5;
 
 export const ASPECTS = {
@@ -475,11 +575,39 @@ export const ASPECTS = {
     duration: 2,
     radius: 1.25,
   },
+  creeping: {
+    spell: 'sporeburst',
+    name: 'Creeping',
+    description: 'Spore clouds creep toward the nearest foe.',
+    drift: 55,
+  },
+  virulent: {
+    spell: 'sporeburst',
+    name: 'Virulent',
+    description: 'Poison stacks up to 3 times on a foe, each stack dealing its damage again.',
+    stacks: 3,
+  },
+  cluster: {
+    spell: 'fireball',
+    name: 'Cluster',
+    description: 'The blast scatters 5 embers that each burst for 40% damage.',
+    embers: 5,
+    /** How far an ember flies, its burst radius and damage (share of the Fireball's). */
+    reach: 130,
+    radius: 50,
+    damage: 0.4,
+  },
+  ignite: {
+    spell: 'fireball',
+    name: 'Ignite',
+    description: 'Burning foes take 25% more damage from everything.',
+    damage: 1.25,
+  },
 } as const satisfies Record<AspectId, { spell: SpellId; name: string; description: string; [tuning: string]: unknown }>;
 
 /** Duo evolutions (L5): once both spells of a pair have evolved, a duo card can appear. */
-export type DuoId = 'stormlance' | 'rimeshot' | 'shatterstorm' | 'thunderclap' | 'bulwark' | 'blizzard';
-export const DUO_IDS: DuoId[] = ['stormlance', 'rimeshot', 'shatterstorm', 'thunderclap', 'bulwark', 'blizzard'];
+export type DuoId = 'stormlance' | 'rimeshot' | 'shatterstorm' | 'thunderclap' | 'bulwark' | 'blizzard' | 'miasma' | 'brimstone';
+export const DUO_IDS: DuoId[] = ['stormlance', 'rimeshot', 'shatterstorm', 'thunderclap', 'bulwark', 'blizzard', 'miasma', 'brimstone'];
 
 export const DUOS = {
   stormlance: {
@@ -526,6 +654,23 @@ export const DUOS = {
     description: 'Each Nova leaves a Frost Field where it was cast.',
     known: true,
   },
+  miasma: {
+    spells: ['sporeburst', 'nova'],
+    name: 'Miasma',
+    description: 'Each Nova releases a spore cloud around you that poisons foes but never hurts you.',
+    known: true,
+    /** The cloud's size, as a share of a Sporeburst's. */
+    radius: 0.85,
+  },
+  brimstone: {
+    spells: ['fireball', 'lightning'],
+    name: 'Brimstone',
+    description: 'Every foe lightning strikes is set alight and leaves burning ground.',
+    known: true,
+    /** The ground left under a struck foe: radius and seconds, as shares of a Fireball's. */
+    radius: 0.7,
+    life: 0.8,
+  },
 } as const satisfies Record<DuoId, { spells: readonly [SpellId, SpellId]; name: string; description: string; known: boolean; [tuning: string]: unknown }>;
 
 /** Overcharge (L6): endless small ranks that fill the level-up offer once the pool runs dry. */
@@ -553,8 +698,8 @@ export const LEVEL_TOOLS = {
  * typical careful one.
  */
 export const CLEAN_CAST = {
-  perfect: { line: 0.975, vee: 0.915, circle: 0.9, triangle: 0.935, zigzag: 0.88 },
-  clean: { line: 0.92, vee: 0.88, circle: 0.86, triangle: 0.9, zigzag: 0.83 },
+  perfect: { line: 0.975, vee: 0.915, circle: 0.9, triangle: 0.935, zigzag: 0.88, square: 0.87, spiral: 0.92 },
+  clean: { line: 0.92, vee: 0.88, circle: 0.86, triangle: 0.9, zigzag: 0.83, square: 0.84, spiral: 0.88 },
   /** Spell power multiplier per tier. */
   power: { perfect: 1.35, clean: 1.15, rough: 1 },
   /** Seconds between live readings of the stroke being drawn. */
@@ -1078,6 +1223,10 @@ export const HAZARDS = {
 export const AFFLICTIONS = {
   tick: 0.5,
   color: { poison: '#9be04a', burning: '#ff9a3c' },
+  /** Seconds before a foe can be staggered by a burn again (Cinderscale), so it can't be stun-locked. */
+  staggerCooldown: 3,
+  /** How much of its slow a boss takes (a share of the way to full speed it keeps). */
+  bossSlow: 0.5,
 };
 
 /**

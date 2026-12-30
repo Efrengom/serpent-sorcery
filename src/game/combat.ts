@@ -9,6 +9,7 @@ import { mirrorShot } from './mutations';
 import { COLORS } from './palette';
 import { hurtKey, type DamageSource, type HurtSource } from './recap';
 import { hasRelic, onRelicKill, phoenixRise, RELIC_TUNING, relicShare, ringBell, sacrifice } from './relics';
+import { onFoeDeath as onSporeDeath } from './sporeburst';
 import { castSpell, frostAt, spawnBolt } from './spells';
 import { bastionUp, zeroBrittle } from './ultimates';
 import { clearanceAt, pushOut } from './terrain';
@@ -66,6 +67,8 @@ export function damageEnemy(
   if (world.evolved.frost && e.chill > 0) amount *= EVOLUTIONS.frost.brittle;
   // Overload: a shocked foe takes more from everything.
   if (e.shockUntil > world.time) amount *= ASPECTS.overload.damage;
+  // Ignite: so does a burning one.
+  if (e.burning && e.burning.until > world.time && world.aspects.fireball === 'ignite') amount *= ASPECTS.ignite.damage;
   if ((e.elite || e.kind === 'boss') && hasRelic(world, 'huntersMark')) amount *= RELIC_TUNING.markDamage;
   // Absolute Zero: what it froze shatters easily.
   amount *= zeroBrittle(world, e);
@@ -138,6 +141,8 @@ export function killEnemy(world: World, e: Enemy): void {
   for (const s of e.segments) burst(world, s.x, s.y, bodyColor, 3, 160, { size: 3, life: 0.5 });
   dropCrystals(world, e.x, e.y, e.xp, isBoss ? 30 : 0);
   if (e.elite) world.recap.elitesSlain++;
+  // Poison it carried spreads, and a foe dying in a Blightbloom cloud sprouts another.
+  onSporeDeath(world, e);
   // Shatter: a foe that dies in a Frost Field bursts against its neighbours next step.
   if (world.aspects.frost === 'shatter' && !isBoss && frostAt(world, e.x, e.y, e.r * 0.5)) {
     world.shatters.push({ x: e.x, y: e.y, damage: e.maxHp * ASPECTS.shatter.share });

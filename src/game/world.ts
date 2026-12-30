@@ -35,7 +35,7 @@ import { placeLandmarks, type Living } from './landmarks';
 import { placeSites, siteMods, type PactId, type RiftState, type Site } from './sites';
 import type { UltimateId } from './ultimates';
 import { PathTrail, Snake } from './snake';
-import { WIZARDS, type WizardId } from './wizards';
+import { learnableSpells, WIZARDS, type WizardId } from './wizards';
 
 export type SfxName =
   | 'bolt'
@@ -149,6 +149,8 @@ export interface Enemy {
   wobble: number;
   dead: boolean;
   lastNovaId: number;
+  /** The Wildfire cast whose wave last hit it (each wave hits once). */
+  lastWaveId: number;
   // Snake-shaped enemies (rival + boss)
   trail: PathTrail | null;
   segments: Vec[];
@@ -192,6 +194,12 @@ export interface Enemy {
   /** Damage over time from the serpent's magic (afflictions.ts), or null. */
   poison: Affliction | null;
   burning: Affliction | null;
+  /** Slowed by an ultimate (Pandemic, Wildfire) until this game time, at this share of its speed; 1 while slowed (the draw reads it). */
+  slowUntil: number;
+  slowScale: number;
+  slowed: number;
+  /** The game time a burn can stagger it again. */
+  staggerReady: number;
   nav: EnemyNav;
 }
 
@@ -297,6 +305,73 @@ export interface FrostField {
   damage: number;
 }
 
+/** A Sporeburst pod in the air, lobbed from (x0, y0) to land at (x1, y1) and burst into a cloud. */
+export interface SporePod {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  t: number;
+  duration: number;
+  power: number;
+}
+
+/** A cloud of spores that poisons the foes inside it. `gen` counts the clouds Blightbloom sprouted before it. */
+export interface SporeCloud {
+  x: number;
+  y: number;
+  radius: number;
+  t: number;
+  duration: number;
+  /** Seconds until the next dose of poison. */
+  tick: number;
+  /** Poison a second it gives. */
+  dps: number;
+  gen: number;
+  /** Where the spore wisps drift (drawing only). */
+  seed: number;
+}
+
+/** A foe that died poisoned and spreads it: the cloud of poison it leaves for the foes near it. */
+export interface Plague {
+  x: number;
+  y: number;
+  dps: number;
+  radius: number;
+  time: number;
+  source: 'sporeburst' | 'ultimate';
+}
+
+/**
+ * A Fireball in the air: flying from (x0, y0) to (x1, y1), or (a Meteor) falling onto (x1, y1)
+ * from above, where its blast is marked on the ground in the meantime. Embers are the small ones
+ * a Cluster blast scatters.
+ */
+export interface Fireball {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  t: number;
+  duration: number;
+  power: number;
+  meteor: boolean;
+  ember: boolean;
+}
+
+/** Burning ground the serpent's own fire leaves: it burns foes and never the serpent. */
+export interface Flame {
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  life: number;
+  /** Burn a second it gives foes standing in it, and who is credited. */
+  dps: number;
+  tick: number;
+  source: 'fireball' | 'ultimate';
+}
+
 /** Arcane Lance beam, drawn briefly after it hits. */
 export interface Beam {
   x0: number;
@@ -350,6 +425,8 @@ export interface ConstrictFlash {
 export interface RunSetup {
   wizard: WizardId;
   curses: CurseId[];
+  /** The wizards the save has unlocked: a wizard's own spell joins every serpent's level-up pool once they are. */
+  unlocked?: WizardId[];
   /**
    * What the save's Grimoire adds: extra rerolls and banishes, a fourth card, the duos and relics
    * unlocked, a primed ultimate, the Phoenix Scale, an Heirloom relic to start with, and how many
@@ -437,6 +514,8 @@ export interface UltimateState {
   left: number;
   /** The cast's flash, fading. */
   flash: number;
+  /** Casts so far this run, so a wave can tell the foes it has already reached. */
+  casts: number;
 }
 
 /** A Starfall star on its way down to (x, y). */
@@ -583,6 +662,8 @@ export interface World {
   mods: RunMods;
   /** Spells the serpent can cast this run, in HUD order. */
   known: SpellId[];
+  /** Spells it may be offered as new sigils at level-up (a wizard's own only once that wizard is unlocked). */
+  learnable: SpellId[];
   evolved: Record<SpellId, boolean>;
   upgrades: UpgradeLevels;
   /** Aspects (one per spell at most), duo evolutions and overcharge ranks taken this run. */
@@ -649,6 +730,12 @@ export interface World {
   novas: Nova[];
   arcs: Arc[];
   frostFields: FrostField[];
+  /** Sporeburst: pods in flight, clouds, and the poison dying foes spread; Fireball: fireballs in flight and burning ground. */
+  sporePods: SporePod[];
+  sporeClouds: SporeCloud[];
+  plagues: Plague[];
+  fireballs: Fireball[];
+  flames: Flame[];
   beams: Beam[];
   echoes: Echo[];
   ward: Ward | null;
@@ -780,6 +867,7 @@ export function createWorld(
     effects,
     mods,
     known: [...WIZARDS[setup.wizard].spells],
+    learnable: learnableSpells(setup.unlocked),
     evolved: perSpell(() => false),
     upgrades,
     aspects: {},
@@ -806,6 +894,7 @@ export function createWorld(
       next: 0,
       left: 0,
       flash: 0,
+      casts: 0,
     },
     stars: [],
     ultRings: [],
@@ -838,6 +927,11 @@ export function createWorld(
     novas: [],
     arcs: [],
     frostFields: [],
+    sporePods: [],
+    sporeClouds: [],
+    plagues: [],
+    fireballs: [],
+    flames: [],
     beams: [],
     echoes: [],
     ward: null,

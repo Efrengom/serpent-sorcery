@@ -13,6 +13,8 @@ import { clamp, TAU, type Vec } from './math';
 import { emptyMetaLevels, emptyMutations } from './progression';
 import { RELIC_IDS, RELICS, type RelicId } from './relics';
 import { SITE_INFO, SITE_KINDS, SITES, type SiteKind } from './sites';
+import { updateFireball } from './fireball';
+import { updateSporeburst } from './sporeburst';
 import { castSpell, tickCooldowns, updateBeams, updateBolts, updateEchoes, updateFrost, updateNovas, updateWard } from './spells';
 import { castUltimate, ULTIMATES, updateUltimate, type UltimateId } from './ultimates';
 import { clearanceAt } from './terrain';
@@ -187,7 +189,7 @@ function openMiddle(w: World): Vec {
 
 /** Empties the world of everything a subject or run put in it, leaving the map. */
 function clearWorld(w: World): void {
-  for (const list of [w.enemies, w.portals, w.bolts, w.shots, w.crystals, w.breakables, w.refills, w.pickups, w.novas, w.arcs, w.frostFields, w.beams, w.echoes, w.shatters, w.constricts, w.particles, w.floaters, w.groundFx, w.puddles, w.blasts, w.vents, w.sites, w.stars, w.ultRings, w.living])
+  for (const list of [w.enemies, w.portals, w.bolts, w.shots, w.crystals, w.breakables, w.refills, w.pickups, w.novas, w.arcs, w.frostFields, w.sporePods, w.sporeClouds, w.plagues, w.fireballs, w.flames, w.beams, w.echoes, w.shatters, w.constricts, w.particles, w.floaters, w.groundFx, w.blasts, w.vents, w.sites, w.stars, w.ultRings, w.puddles, w.living])
     list.length = 0;
   Object.assign(w, {
     ward: null,
@@ -337,6 +339,8 @@ export function stepStage(stage: Stage, dt: number): void {
   updateBolts(w, dt);
   updateNovas(w, dt);
   updateFrost(w, dt);
+  updateSporeburst(w, dt);
+  updateFireball(w, dt);
   updateBeams(w, dt);
   updateWard(w, dt);
   updateEchoes(w);
@@ -587,7 +591,7 @@ function castingStage(st: Stage, wizard: WizardId): void {
   st.dummies = DUMMY_SPOTS.map((_, i) => spawnDummy(st, i));
 }
 
-const SPELL_EVERY: Record<SpellId, number> = { bolt: 0.9, lightning: 1.8, nova: 2.4, ward: 4.5, frost: 4 };
+const SPELL_EVERY: Record<SpellId, number> = { bolt: 0.9, lightning: 1.8, nova: 2.4, ward: 4.5, frost: 4, sporeburst: 3.5, fireball: 3 };
 
 function spellSubject(id: SpellId): Subject {
   const sp = SPELLS[id];

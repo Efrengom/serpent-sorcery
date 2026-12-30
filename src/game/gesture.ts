@@ -24,8 +24,8 @@ export interface Pt {
   y: number;
 }
 
-export type SigilKind = 'line' | 'vee' | 'circle' | 'triangle' | 'zigzag';
-export const SIGIL_KINDS: SigilKind[] = ['line', 'vee', 'circle', 'triangle', 'zigzag'];
+export type SigilKind = 'line' | 'vee' | 'circle' | 'triangle' | 'zigzag' | 'square' | 'spiral';
+export const SIGIL_KINDS: SigilKind[] = ['line', 'vee', 'circle', 'triangle', 'zigzag', 'square', 'spiral'];
 
 /** A sharp bend: where it is along the resampled stroke and how far it turns (signed radians). */
 export interface Corner {
@@ -45,6 +45,17 @@ export interface GestureFeatures {
   corners: Corner[];
   /** Share of all turning that happens at the corners (1 = perfectly straight sides). */
   cornerShare: number;
+  /**
+   * How much tighter the first third of the stroke curls than the last, by turning per length
+   * (>1 = winds outward from a tight start, <1 = winds inward), as a ratio of at least 1 in
+   * either direction: 1 for a circle or a line, 2 or more for a spiral.
+   */
+  windRatio: number;
+  /**
+   * How far a spiral strays from an even one (ring spacing that wobbles, rings wandering in and
+   * out), as the rms misfit of a smooth fit over the length covered: 0 for a perfect spiral.
+   */
+  spiralMisfit: number;
 }
 
 export interface Recognition {
@@ -120,9 +131,34 @@ const THRESH = {
     /** A first or last leg shorter than this share of the others is a hook, not a leg. */
     hookRatio: 0.3,
   },
+  square: {
+    maxGap: 0.32,
+    fitTolerance: 0.085,
+    minShare: 0.4,
+    /** Shortest side over longest; rectangles up to about 1 : 2.4 still pass. */
+    minSideRatio: 0.42,
+    /** Every interior angle must be within this of a right angle. */
+    maxSkew: (30 * Math.PI) / 180,
+  },
+  spiral: {
+    minTurn: 3.5 * Math.PI,
+    maxTurn: 9 * Math.PI,
+    minConsistency: 0.85,
+    /** The first and last thirds must curl at least this much differently (see windRatio). */
+    minWind: 1.7,
+    minGap: 0.2,
+    /** Ends this far apart (relative to the stroke's size) count as fully open. */
+    openFull: 0.5,
+    /** Misfit past this is a wandering scrawl, not a spiral. */
+    maxMisfit: 0.06,
+    /** The calm part of the score falls from 1 (a perfectly even spiral) to 0 at this misfit. */
+    fullMisfit: 0.025,
+  },
   /** Circles may have at most this many really sharp corners (a hook where the ends meet). */
   circleMaxCorners: 1,
-  circleSharpCorner: (85 * Math.PI) / 180,
+  /** A circle that goes round more than this many radians and tightens like this is a spiral. */
+  circleMaxWind: 2,
+  circleSharpCorner: (70 * Math.PI) / 180,
   minScore: 0.5,
   ambiguityMargin: 0.08,
 };
@@ -438,6 +474,7 @@ function scoreCircle(f: GestureFeatures): ShapeCheck {
   if (f.absTurning === 0 || turn / f.absTurning < t.minConsistency) return miss('Bends both ways; keep turning the same way');
   if (f.elongation < t.minElongation) return miss('Too flat; make it rounder');
   if (f.radialCv > t.maxRadialCv) return miss('Lopsided; keep an even distance from the middle');
+  if (f.windRatio > THRESH.circleMaxWind && turn > 2.4 * Math.PI) return miss('Winds in or out; a circle keeps one radius');
   const gap = margin(t.maxGap - f.closureGap, 0, t.maxGap);
   const round = margin(f.elongation, t.minElongation, 1 - t.minElongation);
   const even = margin(t.maxRadialCv - f.radialCv, 0, t.maxRadialCv);
@@ -521,6 +558,57 @@ function scoreTriangle(pts: Pt[], f: GestureFeatures): ShapeCheck {
 }
 
 /**
+ * Square: a closed stroke that simplifies to four corners, each close to a right angle, with
+ * sides of comparable length and turning that happens mostly at the corners.
+ */
+function scoreSquare(pts: Pt[], f: GestureFeatures): ShapeCheck {
+  const t = THRESH.square;
+  if (loopGap(pts) > t.maxGap) return miss("The ends don't meet; close the square");
+  if (f.cornerShare < t.minShare) return miss('The corners are too rounded');
+  const poly = closedPolygon(pts, t.fitTolerance);
+  if (poly.length !== 4) return miss(`Simplifies to ${poly.length} corners; a square has 4`);
+  const sides = poly.map((v, i) => {
+    const w = poly[(i + 1) % 4];
+    return Math.hypot(w.x - v.x, w.y - v.y);
+  });
+  const sideRatio = Math.min(...sides) / Math.max(...sides);
+  if (sideRatio < t.minSideRatio) return miss(`One side is only ${pct(sideRatio)} as long as the longest`);
+  // Interior angle at each corner, and how far the worst one is from a right angle.
+  const skews = poly.map((v, i) => {
+    const p = poly[(i + 3) % 4];
+    const q = poly[(i + 1) % 4];
+    return Math.abs(Math.abs(signedAngle(p.x - v.x, p.y - v.y, q.x - v.x, q.y - v.y)) - Math.PI / 2);
+  });
+  const worst = Math.max(...skews);
+  if (worst > t.maxSkew) return miss(`A corner is ${deg(Math.PI / 2 + worst)}° or ${deg(Math.PI / 2 - worst)}°; a square's corners are square (90°)`);
+  const closed = margin(t.maxGap - loopGap(pts), 0, t.maxGap);
+  const balance = margin(sideRatio, t.minSideRatio, 1 - t.minSideRatio);
+  const crisp = margin(f.cornerShare, t.minShare, 1 - t.minShare);
+  const right = margin(t.maxSkew - worst, 0, t.maxSkew);
+  return pass(0.5 + 0.5 * (0.2 * closed + 0.25 * balance + 0.25 * crisp + 0.3 * right), poly.map((v) => pts.indexOf(v)));
+}
+
+/**
+ * Spiral: an open stroke that keeps turning one way for at least 1.75 turns while its curl
+ * steadily loosens (or tightens), so it winds out from a centre (or in to one).
+ */
+function scoreSpiral(f: GestureFeatures): ShapeCheck {
+  const t = THRESH.spiral;
+  const turn = Math.abs(f.signedTurning);
+  if (turn < t.minTurn) return miss(`Goes only ${(turn / (2 * Math.PI)).toFixed(1)} times round; a spiral needs ${(t.minTurn / (2 * Math.PI)).toFixed(1)} or more`);
+  if (turn > t.maxTurn) return miss(`Goes round ${(turn / (2 * Math.PI)).toFixed(1)} times; stop after about ${Math.round(t.maxTurn / (2 * Math.PI))}`);
+  if (f.absTurning === 0 || turn / f.absTurning < t.minConsistency) return miss('Bends both ways; keep turning the same way');
+  if (f.windRatio < t.minWind) return miss('Keeps the same radius; a spiral winds steadily outward or inward');
+  if (f.closureGap < t.minGap) return miss('The ends are too close together; start at the middle and wind outward');
+  // Turns and tightness only have to clear their minimums; the score is about how cleanly it's drawn.
+  if (f.spiralMisfit > t.maxMisfit) return miss('The rings wobble in and out; keep widening steadily');
+  const calm = margin(t.fullMisfit - f.spiralMisfit, 0, t.fullMisfit);
+  const steady = margin(turn / f.absTurning, t.minConsistency, 1 - t.minConsistency);
+  const open = margin(f.closureGap, t.minGap, t.openFull - t.minGap);
+  return pass(0.5 + 0.5 * (0.55 * calm + 0.25 * steady + 0.2 * open));
+}
+
+/**
  * Zigzag: an open stroke of 3 to 5 straight legs joined by sharp corners that turn alternately
  * left and right (Z, N, W, M and longer saw-tooth lines).
  */
@@ -582,6 +670,82 @@ export function dedupe(pts: readonly Pt[], minSpacing = GESTURE.minPointSpacing)
   return out;
 }
 
+/** How much tighter the first third of a stroke curls than the last (or the reverse): at least 1. */
+function windRatio(norm: readonly Pt[]): number {
+  const a = turnAngles(norm);
+  const third = Math.floor(a.length / 3);
+  let first = 0;
+  let last = 0;
+  for (let i = 1; i < third; i++) first += a[i];
+  for (let i = a.length - 1 - third; i < a.length - 1; i++) last += a[i];
+  const dir = Math.sign(first + last) || 1;
+  const lo = Math.max(1e-6, Math.min(dir * first, dir * last));
+  const hi = Math.max(dir * first, dir * last);
+  return hi <= 0 ? 1 : hi / lo;
+}
+
+/**
+ * How far a winding stroke strays from an even spiral, over its looser 70% (the tight end is
+ * left out; the coarse resampling can't follow it). Along an even spiral the length drawn is a
+ * smooth quadratic in the angle turned, so ring spacing that wobbles or rings that wander in
+ * and out show up as a misfit: the fit's rms error as a share of the length covered.
+ */
+function spiralMisfit(norm: readonly Pt[]): number {
+  const a = turnAngles(norm);
+  const n = norm.length;
+  const dir = Math.sign(a.reduce((s, v) => s + v, 0)) || 1;
+  const third = Math.floor(n / 3);
+  let first = 0;
+  let last = 0;
+  for (let i = 1; i < third; i++) first += dir * a[i];
+  for (let i = n - 1 - third; i < n - 1; i++) last += dir * a[i];
+  const cut = Math.floor(n * 0.3);
+  // Angle turned (from the tight end) and length drawn at each point of the looser part.
+  const from = first > last ? cut : 1;
+  const to = first > last ? n - 2 : n - 2 - cut;
+  const ang: number[] = [];
+  const len: number[] = [];
+  let theta = 0;
+  let arc = 0;
+  for (let i = from; i <= to; i++) {
+    theta += dir * a[i];
+    arc += Math.hypot(norm[i + 1].x - norm[i].x, norm[i + 1].y - norm[i].y);
+    ang.push(theta);
+    len.push(arc);
+  }
+  if (ang.length < 8 || arc === 0) return 1;
+  // Least-squares quadratic len = c0 + c1 u + c2 u², u being the angle scaled to 0..1.
+  const span = ang[ang.length - 1] - ang[0] || 1;
+  const u = ang.map((v) => (v - ang[0]) / span);
+  const m = [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ];
+  const r = [0, 0, 0];
+  for (let i = 0; i < u.length; i++) {
+    const basis = [1, u[i], u[i] * u[i]];
+    for (let p = 0; p < 3; p++) {
+      r[p] += basis[p] * len[i];
+      for (let q = 0; q < 3; q++) m[p][q] += basis[p] * basis[q];
+    }
+  }
+  const c = solve3(m, r);
+  if (!c) return 1;
+  let sq = 0;
+  for (let i = 0; i < u.length; i++) sq += (len[i] - (c[0] + c[1] * u[i] + c[2] * u[i] * u[i])) ** 2;
+  return Math.sqrt(sq / u.length) / arc;
+}
+
+/** Solves a 3x3 linear system by Cramer's rule; null when it is singular. */
+function solve3(m: number[][], r: number[]): number[] | null {
+  const det = (a: number[][]) =>
+    a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+  const d = det(m);
+  if (Math.abs(d) < 1e-12) return null;
+  return [0, 1, 2].map((k) => det(m.map((row, i) => row.map((v, j) => (j === k ? r[i] : v)))) / d);
+}
+
 export function extractFeatures(norm: readonly Pt[]): GestureFeatures {
   const n = norm.length;
   const len = pathLength(norm);
@@ -617,6 +781,8 @@ export function extractFeatures(norm: readonly Pt[]): GestureFeatures {
     maxChordDeviation: chord > 0 ? maxDeviation(norm, 0, n - 1).dev / chord : Infinity,
     corners,
     cornerShare: share,
+    windRatio: windRatio(norm),
+    spiralMisfit: spiralMisfit(norm),
   };
 }
 
@@ -637,14 +803,14 @@ export interface StrokeAnalysis {
 }
 
 export function analyzeStroke(raw: readonly Pt[]): StrokeAnalysis {
-  const empty: Record<SigilKind, number> = { line: 0, vee: 0, circle: 0, triangle: 0, zigzag: 0 };
+  const empty: Record<SigilKind, number> = { line: 0, vee: 0, circle: 0, triangle: 0, zigzag: 0, square: 0, spiral: 0 };
   const pts = dedupe(raw);
   const tiny = (): StrokeAnalysis => {
     const small = miss('Too small to read; draw it bigger');
     return {
       recognition: { kind: null, reason: 'tiny', score: 0, scores: empty },
       points: pts,
-      checks: { line: small, vee: small, circle: small, triangle: small, zigzag: small },
+      checks: { line: small, vee: small, circle: small, triangle: small, zigzag: small, square: small, spiral: small },
       center: pts[0] ?? { x: 0, y: 0 },
       size: 1,
     };
@@ -664,6 +830,8 @@ export function analyzeStroke(raw: readonly Pt[]): StrokeAnalysis {
     circle: scoreCircle(features),
     triangle: scoreTriangle(norm, features),
     zigzag: scoreZigzag(norm, features),
+    square: scoreSquare(norm, features),
+    spiral: scoreSpiral(features),
   };
   const scores = Object.fromEntries(SIGIL_KINDS.map((k) => [k, checks[k].score])) as Record<SigilKind, number>;
   return { recognition: decide(scores, features), points: seen, checks, center, size };

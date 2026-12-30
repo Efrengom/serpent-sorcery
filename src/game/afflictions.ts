@@ -41,6 +41,11 @@ export function afflict(world: World, e: Enemy, kind: AfflictionKind, dps: numbe
   const cur = e[kind];
   if (!cur || cur.until <= world.time) {
     e[kind] = { dps, until, tick: AFFLICTIONS.tick, stacks: 1, source };
+    // Cinderscale's perk: a foe newly set alight is staggered a moment (bosses shrug it off; not again for a while).
+    if (kind === 'burning' && world.stats.burnStagger > 0 && e.kind !== 'boss' && e.staggerReady <= world.time) {
+      e.stunned = Math.max(e.stunned, world.stats.burnStagger);
+      e.staggerReady = world.time + AFFLICTIONS.staggerCooldown;
+    }
     return;
   }
   const maxStacks = opts.maxStacks ?? 1;
@@ -54,6 +59,13 @@ export function afflict(world: World, e: Enemy, kind: AfflictionKind, dps: numbe
     cur.source = source;
   }
   cur.until = Math.max(cur.until, until);
+}
+
+/** Slows a foe to `scale` of its speed for `seconds` (the stronger slow and the longer time win; bosses take a share of it). */
+export function slowFoe(world: World, e: Enemy, scale: number, seconds: number): void {
+  const active = e.slowUntil > world.time;
+  e.slowScale = active ? Math.min(e.slowScale, scale) : scale;
+  e.slowUntil = Math.max(e.slowUntil, world.time + seconds);
 }
 
 /** True while the foe is poisoned (or burning). */
