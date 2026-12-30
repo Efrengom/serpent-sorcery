@@ -1,4 +1,4 @@
-import { ASPECTS, DUOS, LEVEL_TOOLS, OVERCHARGE, SPELL_IDS } from './config';
+import { ASPECTS, DUOS, LEVEL_TOOLS, MUTATION_MAX_RANK, OVERCHARGE, SPELL_IDS } from './config';
 import {
   applyUpgrade,
   canBanish,
@@ -28,6 +28,7 @@ export function choiceContext(world: World, level: number): ChoiceContext {
     banished: world.banished,
     overcharge: world.overcharge,
     learnable: world.learnable,
+    mutations: world.mutations,
   };
 }
 
@@ -89,6 +90,8 @@ export function applyChoice(world: World, choice: UpgradeChoice): void {
     world.overcharge[choice.overcharge]++;
     refreshStats(world);
     if (choice.overcharge === 'vigor') world.hp = Math.min(world.stats.maxHp, world.hp + world.stats.maxHp - prevMax + OVERCHARGE.vigor.heal);
+  } else if (choice.kind === 'mutation' && choice.mutation) {
+    world.mutations[choice.mutation] = Math.min(MUTATION_MAX_RANK, world.mutations[choice.mutation] + 1);
   } else if (choice.upgrade) {
     world.upgrades = applyUpgrade(world.upgrades, choice.upgrade);
     refreshStats(world);

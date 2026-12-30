@@ -46,7 +46,9 @@ import {
   drawDescent,
   drawFinale,
   drawSites,
+  drawLandmarks,
   drawGroundFx,
+  drawPuddles,
   drawHazards,
   setDrawBounds,
 } from './pixel/draw';
@@ -288,9 +290,11 @@ export class Renderer {
     if (!this.backdrop) drawTorches(low, this.pixelFloor.torches, realTime, world.area);
     if (world.bossClearing >= 0) drawClearingMark(low, world.map.clearings[world.bossClearing], realTime, this.view.reduceFlashing);
     drawGroundFx(low, world, realTime);
+    drawPuddles(low, world, realTime, quiet);
     drawDescent(low, world, realTime, quiet);
     drawFinale(low, world, realTime, quiet);
     drawSites(low, world, realTime, quiet);
+    drawLandmarks(low, world, realTime, quiet);
     drawFrostFields(low, world, realTime);
     drawSporeClouds(low, world, realTime, quiet);
     drawFlames(low, world, realTime, quiet);

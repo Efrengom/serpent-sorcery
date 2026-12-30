@@ -421,6 +421,50 @@ export const EVOLUTIONS = {
   },
 } as const;
 
+/**
+ * Serpent mutations (M1): level-up cards that give the body a job. Three ranks each, offered from
+ * MUTATION_FROM_LEVEL. Barbs and Venom are body effects, so Empower leaves them alone (like Constrict).
+ */
+export type MutationId = 'barbs' | 'venom' | 'mirror';
+export const MUTATION_IDS: MutationId[] = ['barbs', 'venom', 'mirror'];
+export const MUTATION_FROM_LEVEL = 5;
+export const MUTATION_MAX_RANK = 3;
+
+export const MUTATIONS = {
+  barbs: {
+    name: 'Barbed Scales',
+    glyph: '⍋',
+    /** Damage per rank (scaled by spell damage), shoved this hard, and the pause before the same foe is cut again. */
+    damage: [6, 9, 12],
+    shove: 150,
+    interval: 0.5,
+    /** How far past a segment's edge a foe still catches on a barb. */
+    reach: 6,
+  },
+  venom: {
+    name: 'Venom Trail',
+    glyph: '☣',
+    /** Seconds a puddle lasts and the poison it gives (a second, for `poisonTime` seconds) at each rank. */
+    life: [2.5, 3, 3.5],
+    dps: [4, 6, 8],
+    poisonTime: 3,
+    /** Travel between puddles, a puddle's radius, and how many may lie on the ground at once. */
+    spacing: 30,
+    radius: 24,
+    max: 90,
+  },
+  mirror: {
+    name: 'Mirror Scales',
+    glyph: '◇',
+    /** Seconds to ready again after a reflection, at each rank. */
+    cooldown: [6, 4.5, 3],
+    /** Reflected shots hit as hard as a bolt from the serpent, and a little harder per rank. */
+    damage: [1, 1.25, 1.5],
+    /** A shot this close to a segment's edge is caught. */
+    reach: 4,
+  },
+} as const;
+
 /** Ranks of the partner upgrade an evolution needs (the spell's own upgrade must be maxed). */
 export const EVOLUTION_PARTNER_RANKS = 2;
 
@@ -1183,6 +1227,31 @@ export const AFFLICTIONS = {
   staggerCooldown: 3,
   /** How much of its slow a boss takes (a share of the way to full speed it keeps). */
   bossSlow: 0.5,
+};
+
+/**
+ * Living landmarks (landmarks.ts): two on each map that do more than stand there. Healing and
+ * damage are shares of max health or flat blows scaled by spell damage, like an ultimate's.
+ */
+export const LANDMARKS = {
+  /** A one-time hint appears the first time the head comes this close to one. */
+  hintRadius: 450,
+  /** Drowned Garden: heals this share of max health a second while in the water, up to this much a visit. */
+  garden: { rate: 0.04, cap: 0.3 },
+  /** Collapsed Hall: seconds of rumble, then a blow (flat plus a share of a foe's max health) to foes in the hall; a light one to you. */
+  hall: { rumble: 1, damage: 90, share: 0.25, selfDamage: 10 },
+  /** Spore Grotto: seconds attuned, seconds until it can be taken again, the shortest gap between a vent's forced bursts, and the vents' strength then. */
+  grotto: { duration: 30, recharge: 90, ventGap: 2.5, damage: 2 },
+  /** Luminous Pool: the share of the ultimate's full cooldown it gives back. */
+  pool: { share: 0.5 },
+  /** Bell Court: seconds foes in view are stunned, a boss's slow (to this speed) and how long it lasts, and seconds to recharge. */
+  bell: { stun: 2.5, bossSlow: 0.4, slowTime: 2.5, recharge: 120 },
+  /** Frozen Lake: seconds the cracks spread, the blow and the freeze each foe on the ice takes, and seconds to refreeze. */
+  lake: { crack: 1.5, damage: 60, share: 0.2, freeze: 2, recharge: 90 },
+  /** Forge: how close to the anvil opens the choice, and the damage a spell gains for each tempering. */
+  forge: { reach: 130, bonus: 0.2 },
+  /** Obsidian Spires: how far beyond the outer spires still counts as among them. */
+  spires: { margin: 70 },
 };
 
 /** The way down after a boss falls. */

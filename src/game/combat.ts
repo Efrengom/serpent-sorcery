@@ -3,7 +3,9 @@ import { beginDescent } from './descent';
 import { beginFinale, finaleDue, winRun } from './finale';
 import { addShake, burst, floater, hitStop } from './effects';
 import { spawnEnemy } from './enemies';
+import { temperMult } from './landmarks';
 import { clamp, dist2, TAU } from './math';
+import { mirrorShot } from './mutations';
 import { COLORS } from './palette';
 import { hurtKey, type DamageSource, type HurtSource } from './recap';
 import { hasRelic, onRelicKill, phoenixRise, RELIC_TUNING, relicShare, ringBell, sacrifice } from './relics';
@@ -70,8 +72,10 @@ export function damageEnemy(
   if ((e.elite || e.kind === 'boss') && hasRelic(world, 'huntersMark')) amount *= RELIC_TUNING.markDamage;
   // Absolute Zero: what it froze shatters easily.
   amount *= zeroBrittle(world, e);
+  // Tempered at the Forge: a spell does more for the rest of the run.
+  amount *= temperMult(world, spell);
   // Empower (a buff) strengthens every spell, on top of a clean cast's bonus.
-  if (world.buffs.empower > 0 && spell !== 'constrict' && spell !== 'hazard') amount *= BUFFS.empower.damage;
+  if (world.buffs.empower > 0 && spell !== 'constrict' && spell !== 'hazard' && spell !== 'barbs' && spell !== 'venom') amount *= BUFFS.empower.damage;
   const stats = world.recap.spells[spell];
   if (e.shield > 0) {
     // A shielded elite's barrier soaks damage (and knockback) until it breaks.
@@ -369,7 +373,10 @@ export function updateShots(world: World, dt: number): void {
       remove = true;
     } else {
       const rr = SNAKE.hitRadius + p.r * 0.75;
-      if (dist2(p.x, p.y, s.x, s.y) < rr * rr) {
+      if (dist2(p.x, p.y, s.x, s.y) >= rr * rr) {
+        // Not on the head: Mirror Scales may catch it on the body.
+        if (world.mutations.mirror > 0 && mirrorShot(world, p)) remove = true;
+      } else {
         if (world.ward && world.ward.charges > 0 && world.aspects.ward === 'mirror') {
           // Mirror: the shot comes back as a bolt, and the Ward keeps its charge.
           spawnBolt(world, p.x, p.y, Math.atan2(-p.vy, -p.vx), SPELLS.bolt.damage * world.stats.damageMult, 0, SPELLS.bolt.radius);

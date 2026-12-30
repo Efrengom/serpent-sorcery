@@ -142,7 +142,7 @@ The **Sunken Ruins** is a temple city half sunk into the marsh, 6400×3600 world
 - **The boss** arrives in the clearing nearest you. Half a minute before, that clearing is marked on the ground and on the minimap, with an arrow at the edge of the view while it's off-screen; once the boss is out, the arrow points at it.
 - **The way down.** When the Archmage falls, every other foe falls with it, every crystal flies to you, spawning stops and a way down opens where it fell (or on the nearest dry ground, if it fell in lava), with an arrow at the edge of the view. Steer into it, or after 15 s it pulls you in. The next map fades in with a banner naming its depth and a one-line tip; your level, upgrades and length carry over. Its foes unlock faster than the first map's (0, 20, 45 and 90 s after you arrive).
 - **Breakables.** Containers never hurt. About 140 clay **urns** stand mostly along the stonework: run into one or hit it with any spell and it shatters into 2–3 XP of crystals, sometimes a heart (+20 health; twice as likely below 35% health) or, rarely, a buff. 24 gilded **reliquaries** stand against walls and by the landmarks: they're solid (you bump off them unhurt, foes can't pass and enemy shots stop at them) and take about three Bolts at depth 1, more deeper down. Each drops 8 XP, always a buff, and often a heart (a big one, +35% max health, when you're low). Bolts pass through urns without being used up. Bolt, Lance, Nova, Ward pulses, Frost Fields and Constrict all break them; Lightning only seeks foes, and foes never break anything. Most urns and every reliquary are there at the start; a broken slot refills after 60 s (urn) or 120 s (reliquary), once you're well away from it. Hearts wait on the ground while your health is full.
-- **Buffs** show as chips under the health bar, counting down in game time: **Quickening** (cooldowns recover 50% faster, 15 s), **Empower** (+40% spell damage, on top of clean casts, 15 s), **Swiftscale** (+20% speed and turning, so the turning circle stays the same, 12 s) and **Stoneskin** (blocks the next hit from a foe, up to 30 s; stone still hurts). **Lodestone** pulls in every crystal on the map, and a **Shard Cache** adds 5 Arcane Shards (+2 per depth) to the run's reward, multiplied by curses. Picking up a buff you already have restarts it. The game-over recap counts what you smashed, health from pickups and buffs collected.
+- **Buffs** show as chips under the health bar, counting down in game time: **Quickening** (cooldowns recover 50% faster, 15 s), **Empower** (+40% spell damage, on top of clean casts, 15 s), **Swiftscale** (+20% speed and turning, so the turning circle stays the same, 12 s) and **Stoneskin** (blocks the next hit from a foe, up to 30 s; stone still hurts). **Lodestone** pulls in every crystal on the map, and a **Shard Cache** adds 5 Arcane Shards (+2 per depth) to the run's reward, multiplied by curses. Picking up a buff you already have restarts it. The game-over recap counts what you smashed, health restored and buffs collected.
 - **Varied per run:** a few optional pillars come and go (by the obelisk, and the cistern's colonnades lose different ones), and pillars sit a little differently each time.
 - **Hazards.** Ground you touch always stings, even through the Ward and Stoneskin: **lava** (6), **brambles** (5) and **burning ground** (5) that some attacks leave. **Ice** never hurts but halves your turn rate, so turns are wider. Each map's **vents** (eruptions, spore puffs, falling icicles) go off under a circle that fills for a second first, only near the view; those are attacks, so the Ward and Stoneskin block them, and they hurt foes too. Foes path round stinging ground, but a map's own foes (and every boss) are at home in it; knocking others into it burns them. Every hazard has a pattern and outline, not just a colour, and colorblind-safe warnings stripe every circle.
 - **New foes** each add one twist to an old one: Sporelings hop in packs; Puffcaps root and swell, then puff a fan of slow spores; Thornbacks charge and leave brambles; Burrow Vipers dive (they can't be hit underground) and erupt under where you're heading; Bone Rattlers struck down by a bolt or arc collapse and rise again in 3 s unless you hit the pile; Frost Archers draw a line, then loose an icicle down it; Crypt Golems slam a ring round themselves and leave ice; Wraiths drift through stone (taking less damage inside it) and lunge; Cinder Imps crouch and leap; Pyromancers lob fireballs over stone onto marked circles; Magma Brutes charge and leave lava; Salamanders breathe a cone of flame. Each Archmage keeps Ouroboros's body and swaps two moves: Sporemaw fans spores and burrows down its lane to erupt at the end, Rimecoil looses icicles down lines it draws and lays rings of ice round you, Pyrecoil rains meteors and leaves a trail of fire.
@@ -196,9 +196,9 @@ The tests in `src/game/__tests__/gesture*.test.ts` include a sweep of 300 random
 
 ## Constrict
 
-Once the serpent is long enough to bend into a full loop (about 22 segments, around level 6; a banner announces it), **loop your body around foes to crush them**. The loop closes when the head comes back within 30 units of a body point at least 10 segments back. Every foe inside takes 45 damage (scaled by spell damage), is held still for 1.1 s (bosses shrug that off) and is pulled toward the middle. As the head comes around a loop that would catch foes, a dashed line shows the gap left to close. Loops with nothing inside do nothing, and crushes are at least 1.2 s apart. Constrict has its own row in the game-over recap. Tuning is `CONSTRICT` in `config.ts` and the logic is in `src/game/constrict.ts`.
+Once the serpent is long enough to bend into a full loop (about 22 segments, around level 6; a banner announces it), **loop your body around foes to crush them**. The loop closes when the head comes back within 30 units of a body point at least 10 segments back. Every foe inside takes 45 damage (scaled by spell damage), is held still for 1.1 s (bosses shrug that off) and is pulled toward the middle. As the head comes around a loop that would catch foes, a dashed line shows the gap left to close. Loops with nothing inside do nothing (unless one rings the Catacombs' bell, below), and crushes are at least 1.2 s apart. Constrict has its own row in the game-over recap. Tuning is `CONSTRICT` in `config.ts` and the logic is in `src/game/constrict.ts`.
 
-The serpent now starts with 8 segments and grows 3 per level (it used to be 6 and 2) so Constrict arrives mid-run. The body is still harmless to you and to enemies, so a longer serpent has no downside.
+The serpent now starts with 8 segments and grows 3 per level (it used to be 6 and 2) so Constrict arrives mid-run. Unaided, the body is harmless to you and to enemies (only heads bite), so length is what Constrict needs. From level 5 the level-up offer can give the body a job of its own: see **Serpent mutations** below.
 
 ## Spell evolutions
 
@@ -236,6 +236,18 @@ From level 5, **aspects** join the offer: two for each spell that change how it 
 
 When both spells of a pair have **evolved**, a **duo** card can appear: Stormlance (Bolt + Lightning: hits arc lightning), Rimeshot (Bolt + Frost: hits chill), Shatterstorm (Lightning + Frost: double damage to chilled foes), Thunderclap (Nova + Lightning: the ring calls lightning on 4 foes), Bulwark (Ward + Nova: every blocked hit releases a Nova) and Blizzard (Nova + Frost: each Nova leaves a field), Miasma (Sporeburst + Nova: each Nova releases a spore cloud round you) and Brimstone (Fireball + Lightning: struck foes are set alight and leave burning ground). Stormlance, Thunderclap, Blizzard, Miasma and Brimstone are known from the start; the Grimoire teaches the rest.
 
+### Serpent mutations
+
+Also from level 5, **mutation** cards give the body a job. Each has 3 ranks, shown as pips on the card; taking a rank offers the next one, and a mutation at rank 3 leaves the pool (or earlier if banished). The ranks carry down every map. A mutation that deals damage gets its own row in the game-over recap. Empower does not strengthen Barbed Scales or Venom Trail (like Constrict, they are the body's own work); Mirror Scales' bolts are bolts, so it does.
+
+| Mutation | Rank 1 / 2 / 3 |
+| --- | --- |
+| **Barbed Scales** | Foes touching any body segment (the head already bites) take 6 / 9 / 12 damage (scaled by spell damage), at most every 0.5 s each, and are shoved off. Bone spikes show on the body, longer with each rank. |
+| **Venom Trail** | The tail drops a poison puddle every 30 units of travel, each lasting 2.5 / 3 / 3.5 s. A foe crossing one (bosses too) is poisoned for 3 s at 4 / 6 / 8 a second. Puddles never hurt the serpent. |
+| **Mirror Scales** | A foe's shot that strikes the body (not the head) flies back at its shooter as a bolt (1× / 1.25× / 1.5× a bolt's damage). Ready again after 6 / 4.5 / 3 s; while it is ready, a pale sheen runs along the body. |
+
+Tuning is `MUTATIONS`, `MUTATION_FROM_LEVEL` and `MUTATION_MAX_RANK` in `config.ts`; the logic is in `src/game/mutations.ts`.
+
 Once nothing else is left to offer, endless **overcharge** cards fill the offer: +6% spell damage, +12 max health (and a heal), or 3% shorter cooldowns (down to half).
 
 ## Relics
@@ -252,6 +264,23 @@ Each map has two **sites** by its landmarks (three from the Catacombs on), on th
 | **Elite Rift** | Elites pour out; defeat 6 (+1 per depth) within 35 s, counted on the HUD, for a relic choice |
 | **Cursed Chest** | A relic at once, but foes hit 40% harder for 45 s and three elite guards come |
 | **Wandering Merchant** | Sells a healing draught, a relic or a tome (a level), and an elixir (a buff), for the shards the run will bank. Prices rise each depth; it can be visited again. |
+
+## Living landmarks
+
+Two landmarks on each map do more than stand there. Each shows a one-time hint the first time you come near, counts toward "landmarks awakened" in the game-over recap, and resets when you reach a new map (or the same one again deeper). Their areas are read from the map's own data (its water, mosaic floor, ice, stone), so a layout change moves them along.
+
+| Map | Landmark | What it does |
+| --- | --- | --- |
+| Ruins | **Drowned Garden** | A healing spring: while you glide through the water round the fountain you heal 4% of max health a second, up to 30% a visit. The water's glints thin and a ring round it empties as it drains. |
+| Ruins | **Collapsed Hall** | Hit the hall's cracked pillar (the westernmost, glowing with a crack) with any spell: dust falls for 1 s with the hall floor marked, then every foe inside takes a heavy blow (90 plus a quarter of a non-boss foe's max health, scaled by spell damage) and you take 10 if you are in the hall. Once a visit. |
+| Hollows | **Spore Grotto** | Enter the grotto to be attuned for 30 s: the map's spore vents never hurt you, burst at once (about a second's warning) when a foe is over them, at least 2.5 s apart, and hit foes twice as hard. Shown on the HUD; the ring round the grotto counts down, then refills over the 90 s before you can be attuned again. |
+| Hollows | **Luminous Pool** | Glide across the pool to recharge half your ultimate's full cooldown. Once a visit, and only while the ultimate is recharging. |
+| Catacombs | **Bell Court** | Loop the bell with your body (a closed Constrict loop round its centre) to ring it: every foe in view is stunned 2.5 s and a boss is slowed to 40% for 2.5 s. The rune ring round the bell fills over the 120 s it takes to ring again. |
+| Catacombs | **Frozen Lake** | Cast any spell while your head is on the lake's own ice (not the map's other sheets): cracks spread for 1.5 s, then every non-boss foe on the lake takes a heavy blow (60 plus a fifth of its max health, scaled by spell damage) and freezes for 2 s. It refreezes, ready again, after 90 s. |
+| Ember | **Forge** | Glide within 130 units of the anvil (not touching it: it's solid and hurts) to choose one of your known spells to temper: +20% damage for the rest of the run, stacking if tempered again on a later map. Once a visit; leaving the choice open lets you come back. |
+| Ember | **Obsidian Spires** | While your head is among the spires, every sigil casts at Perfect power. It doesn't count toward the recap's Perfect tally or the Perfect-triggered relics, so feats stay honest. |
+
+Ready landmarks show as a coloured dot on the minimap. The logic is `src/game/landmarks.ts`, the numbers are `LANDMARKS` in `config.ts`, and the tells (in pixels, each showing ready, working and spent or recharging) are `drawLandmarks` in `src/game/pixel/draw.ts`. They have their own random generator, so recorded runs still replay the same. In development, `?nosites` turns them off along with the sites.
 
 ## The shop: stat lines, the Grimoire, waystones and heat
 
@@ -425,11 +454,13 @@ The catalog and the stage are `src/game/inspect.ts`, the screen `src/ui/Inspecto
 - `ULTIMATE`: how charged an ultimate starts and its cooldown floor (each ultimate's own numbers are in `src/game/ultimates.ts`, each relic's in `src/game/relics.ts`, and the Grimoire's prices in `src/game/grimoire.ts`)
 - `CLEAN_CAST`: per-sigil Perfect and Clean thresholds and their power bonus
 - `CONSTRICT`: loop closing distance, damage, hold, pull and cooldown
+- `MUTATIONS`, `MUTATION_FROM_LEVEL`: each serpent mutation's damage, timing and puddle numbers by rank, and the level they first appear
 - `ENEMIES`: per-type health, speed, damage, XP, telegraph timings, boss attack patterns
 - `DIRECTOR`: spawn rate curve, alive cap, enemy-type unlock times, boss timing, difficulty scaling over the time on each map
 - `PROGRESSION`: XP curve, passive survival XP, crystal cap
 - `REWARDS`: Arcane Shards per 10 s survived, per kill, per level and per boss
 - `BREAKABLES`, `PICKUPS`, `BUFFS`: urn and reliquary health, drops and refill times, heal sizes, and each buff's strength, length and drop weight
+- `LANDMARKS`: each living landmark's healing, blow, timers, recharge and reach
 - `HAZARDS`, `DESCENT`: lava, bramble and fire damage, ice's turn rate, each kind of vent, burning trails, and the way down
 - `BOSSES`, `METEORS`, `BOSS_MOVES`: each Archmage's name, banners, moves and summons, and their themed attacks; `ARCHETYPE`: which older foe each new one is built on
 - `ARENA`: damage and bounce from walls and every other solid; `CAMERA`: view size, look-ahead and easing; `NAV`: flow-field cells, the spawn ring, the off-screen attack margin, when stragglers are brought back, and how early the boss clearing is marked
@@ -454,6 +485,7 @@ src/game/            framework-free game code (no React)
   descent.ts         the way down after a boss, its relic choice, and moving the run to the next map
   finale.ts          the Archmage Ascendant rising after the last map, and winning the run
   sites.ts           shrines, rifts, cursed chests and merchants: where they stand and what they do
+  landmarks.ts       living landmarks: the spring, falling roof, spore attunement, moonwell, bell, lake, forge and focusing spires
   daily.ts           the daily run's seed, wizard, curse and score
   achievements.ts    the achievements and what earns each
   bestiary.ts        every foe and Archmage, for the bestiary
@@ -480,6 +512,7 @@ src/game/            framework-free game code (no React)
   curses.ts          optional pre-run curses and the shard multiplier
   cast.ts            clean-cast grading from the recognizer's confidence
   constrict.ts       loop detection and the Constrict crush
+  mutations.ts       serpent mutations: barbs, venom puddles and the mirror
   render.ts          the renderer: the low-res view and its upscale, edge arrows, text, the sigil trail overlay
   minimap.ts         the map overview in the corner
   inspect.ts         the development inspector: every sprite and effect, and the stage it is shown on

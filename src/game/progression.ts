@@ -8,6 +8,10 @@ import {
   ASPECT_FROM_LEVEL,
   ASPECT_IDS,
   ASPECTS,
+  MUTATION_FROM_LEVEL,
+  MUTATION_IDS,
+  MUTATION_MAX_RANK,
+  MUTATIONS,
   BREAKABLES,
   COOLDOWN_FLOOR,
   DUO_IDS,
@@ -26,6 +30,7 @@ import {
   SPELLS,
   type AspectId,
   type DuoId,
+  type MutationId,
   type OverchargeId,
   type SpellId,
 } from './config';
@@ -404,10 +409,10 @@ export function spellCooldown(id: SpellId, stats: PlayerStats): number {
   return Math.max(s.minCooldown, s.cooldown * stats.cooldownMult);
 }
 
-export type ChoiceKind = 'upgrade' | 'learn' | 'evolve' | 'aspect' | 'duo' | 'overcharge' | 'restore';
+export type ChoiceKind = 'upgrade' | 'learn' | 'evolve' | 'aspect' | 'duo' | 'overcharge' | 'mutation' | 'restore';
 
 export interface UpgradeChoice {
-  /** The UpgradeId, `learn-<spell>`, `evolve-<spell>`, `aspect-<id>`, `duo-<id>`, `over-<id>` or 'restore'. */
+  /** The UpgradeId, `learn-<spell>`, `evolve-<spell>`, `aspect-<id>`, `duo-<id>`, `over-<id>`, `mutation-<id>` or 'restore'. */
   id: string;
   kind: ChoiceKind;
   upgrade?: UpgradeId;
@@ -417,6 +422,7 @@ export interface UpgradeChoice {
   /** A duo's two spells, for its card. */
   pair?: readonly [SpellId, SpellId];
   overcharge?: OverchargeId;
+  mutation?: MutationId;
   name: string;
   glyph: string;
   /** Level the upgrade will reach if chosen. */
@@ -445,6 +451,8 @@ export interface ChoiceContext {
    * unlocked. Omitted, only the spells that belong to no wizard are.
    */
   learnable?: readonly SpellId[];
+  /** Mutation ranks taken so far (a card offers the next rank, up to MUTATION_MAX_RANK). */
+  mutations?: Partial<Record<MutationId, number>>;
 }
 
 /** Spells every save may learn: the ones that don't belong to a wizard. */
@@ -562,6 +570,37 @@ export function overchargeChoice(id: OverchargeId, rank: number): UpgradeChoice 
   };
 }
 
+/** Mutation ranks taken this run (levelup.ts applies them, the body effects in mutations.ts read them). */
+export type MutationRanks = Record<MutationId, number>;
+
+export function emptyMutations(): MutationRanks {
+  return { barbs: 0, venom: 0, mirror: 0 };
+}
+
+const MUTATION_TEXT: Record<MutationId, (rank: number) => string> = {
+  barbs: (r) =>
+    `Foes brushing your body (not the head) take ${MUTATIONS.barbs.damage[r - 1]} damage, at most every ${MUTATIONS.barbs.interval} s each, and are shoved off.`,
+  venom: (r) =>
+    `Your tail leaves poison puddles for ${MUTATIONS.venom.life[r - 1]} s. Foes crossing one take ${MUTATIONS.venom.dps[r - 1]} a second for ${MUTATIONS.venom.poisonTime} s. Never hurts you.`,
+  mirror: (r) =>
+    `A foe's shot that strikes your body (not the head) flies back at its shooter as a bolt. Ready again after ${MUTATIONS.mirror.cooldown[r - 1]} s.`,
+};
+
+/** The card for the next rank of a mutation (`rank` is the rank already taken). */
+export function mutationChoice(id: MutationId, rank: number): UpgradeChoice {
+  const m = MUTATIONS[id];
+  return {
+    id: `mutation-${id}`,
+    kind: 'mutation',
+    mutation: id,
+    name: m.name,
+    glyph: m.glyph,
+    nextLevel: rank + 1,
+    maxLevel: MUTATION_MAX_RANK,
+    description: MUTATION_TEXT[id](rank + 1),
+  };
+}
+
 /** True when both spells of a duo have evolved, the save knows the duo and the run hasn't taken it. */
 export function duoReady(id: DuoId, ctx: ChoiceContext): boolean {
   const [a, b] = DUOS[id].spells;
@@ -630,10 +669,14 @@ export function rollUpgradeChoices(
           return ctx.known.includes(spell) && !ctx.aspects?.[spell] && !banned.has(`aspect-${a}`);
         })
       : [];
-  const pool = shuffle<UpgradeId | AspectId>([...upgrades, ...aspects], rng);
+  const mutations =
+    ctx.level >= MUTATION_FROM_LEVEL ? MUTATION_IDS.filter((m) => (ctx.mutations?.[m] ?? 0) < MUTATION_MAX_RANK && !banned.has(`mutation-${m}`)) : [];
+  const pool = shuffle<UpgradeId | AspectId | MutationId>([...upgrades, ...aspects, ...mutations], rng);
   for (const id of pool) {
     if (choices.length >= count) break;
-    choices.push(id in UPGRADES ? describeChoice(id as UpgradeId, up, meta, mods) : aspectChoice(id as AspectId));
+    if (id in UPGRADES) choices.push(describeChoice(id as UpgradeId, up, meta, mods));
+    else if ((MUTATION_IDS as string[]).includes(id)) choices.push(mutationChoice(id as MutationId, ctx.mutations?.[id as MutationId] ?? 0));
+    else choices.push(aspectChoice(id as AspectId));
   }
   for (const id of shuffle([...OVERCHARGE_IDS], rng)) {
     if (choices.length >= count) break;

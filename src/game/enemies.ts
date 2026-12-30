@@ -166,6 +166,7 @@ export function spawnEnemy(world: World, kind: EnemyKind, x: number, y: number, 
     stunned: 0,
     shockUntil: 0,
     chillUntil: 0,
+    barbedUntil: 0,
     poison: null,
     burning: null,
     slowUntil: 0,
@@ -403,9 +404,10 @@ function fireShot(
   r: number,
   look: EnemyShot['look'] = 'orb',
   life = 6,
+  by?: Enemy,
 ): void {
   if (world.shots.length >= EFFECTS.maxEnemyShots) return;
-  world.shots.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r, damage, life, spin: 0, source, look });
+  world.shots.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r, damage, life, spin: 0, source, look, shooter: by?.id, ox: x, oy: y });
 }
 
 /** Where the player's head will be after `lead` seconds if it keeps going straight. */
@@ -758,15 +760,15 @@ function updateCaster(world: World, e: Enemy, dt: number): void {
         const c = ENEMIES.puffcap;
         for (let i = 0; i < c.shots; i++) {
           const a = e.aim + (i - (c.shots - 1) / 2) * c.spread;
-          fireShot(world, { kind: 'puffcap', attack: 'spore' }, ox, oy, a, c.shotSpeed, c.shotDamage * e.damageMult, c.shotRadius, 'spore', c.shotLife);
+          fireShot(world, { kind: 'puffcap', attack: 'spore' }, ox, oy, a, c.shotSpeed, c.shotDamage * e.damageMult, c.shotRadius, 'spore', c.shotLife, e);
         }
         world.sfx('spores');
       } else if (e.kind === 'frostArcher') {
         const c = ENEMIES.frostArcher;
-        fireShot(world, { kind: 'frostArcher', attack: 'icicle' }, ox, oy, e.aim, c.shotSpeed, c.shotDamage * e.damageMult, c.shotRadius, 'icicle');
+        fireShot(world, { kind: 'frostArcher', attack: 'icicle' }, ox, oy, e.aim, c.shotSpeed, c.shotDamage * e.damageMult, c.shotRadius, 'icicle', 6, e);
         world.sfx('icicle');
       } else {
-        fireShot(world, { kind: 'caster', attack: 'shot' }, ox, oy, e.aim, cfg.shotSpeed, cfg.shotDamage * e.damageMult, cfg.shotRadius);
+        fireShot(world, { kind: 'caster', attack: 'shot' }, ox, oy, e.aim, cfg.shotSpeed, cfg.shotDamage * e.damageMult, cfg.shotRadius, 'orb', 6, e);
         world.sfx('enemyShot');
       }
       setState(e, 'move');
@@ -998,7 +1000,7 @@ function fireFan(world: World, e: Enemy): void {
   const c = icy ? BOSS_MOVES.icicles : BOSS_MOVES.spores;
   const source = { kind: sourceKind(e), attack: icy ? 'icicle' : 'spore' } as const;
   for (const a of bossFan(e)) {
-    fireShot(world, source, e.x + Math.cos(a) * (e.r + 6), e.y + Math.sin(a) * (e.r + 6), a, c.speed, c.damage * e.damageMult, c.radius, icy ? 'icicle' : 'spore', icy ? 6 : BOSS_MOVES.spores.life);
+    fireShot(world, source, e.x + Math.cos(a) * (e.r + 6), e.y + Math.sin(a) * (e.r + 6), a, c.speed, c.damage * e.damageMult, c.radius, icy ? 'icicle' : 'spore', icy ? 6 : BOSS_MOVES.spores.life, e);
   }
   world.sfx(icy ? 'icicle' : 'spores');
 }
@@ -1072,13 +1074,13 @@ function updateBoss(world: World, e: Enemy, dt: number): void {
           const off = world.rng() * TAU;
           const source: HurtSource = { kind: sourceKind(e), attack: 'volley' };
           for (let i = 0; i < n; i++) {
-            fireShot(world, source, e.x, e.y, off + (i / n) * TAU, cfg.volleySpeed, cfg.volleyDamage * e.damageMult, 9);
+            fireShot(world, source, e.x, e.y, off + (i / n) * TAU, cfg.volleySpeed, cfg.volleyDamage * e.damageMult, 9, 'orb', 6, e);
           }
           const aimAt = Math.atan2(s.y - e.y, s.x - e.x);
           const spreadCount = e.enraged ? 5 : 3;
           for (let i = 0; i < spreadCount; i++) {
             const a = aimAt + (i - (spreadCount - 1) / 2) * 0.18;
-            fireShot(world, source, e.x, e.y, a, cfg.volleySpeed * 1.35, cfg.volleyDamage * e.damageMult, 9);
+            fireShot(world, source, e.x, e.y, a, cfg.volleySpeed * 1.35, cfg.volleyDamage * e.damageMult, 9, 'orb', 6, e);
           }
           world.sfx('enemyShot');
           setState(e, 'move');

@@ -7,6 +7,7 @@ import { COLORS } from './palette';
 import { computeReward, shardBonus, xpToNext, type RunMods } from './progression';
 import { RELICS, takeRelic, type RelicId } from './relics';
 import { shardMultiplier } from './curses';
+import { triggerDistance } from './landmarks';
 import { clearanceAt } from './terrain';
 import { refreshStats, type TimedBuff, type World } from './world';
 
@@ -104,7 +105,7 @@ export interface RiftState {
 /** A shrine's or merchant's panel, open while play waits. */
 export interface SiteOffer {
   siteId: number;
-  kind: 'shrine' | 'merchant';
+  kind: 'shrine' | 'merchant' | 'forge';
   title: string;
   sub: string;
   /** Shards the run would bank now, less what has been spent (the merchant's purse). */
@@ -125,7 +126,14 @@ function openGround(world: World, x: number, y: number): Vec | null {
   const b = world.map.bounds;
   const hz = world.map.hazardIndex;
   const fits = (px: number, py: number) =>
-    px > b.minX + 120 && px < b.maxX - 120 && py > b.minY + 120 && py < b.maxY - 120 && clearanceAt(world.map.index, px, py) >= 70 && (!hz || clearanceAt(hz, px, py) >= SITES.radius + 20);
+    px > b.minX + 120 &&
+    px < b.maxX - 120 &&
+    py > b.minY + 120 &&
+    py < b.maxY - 120 &&
+    clearanceAt(world.map.index, px, py) >= 70 &&
+    (!hz || clearanceAt(hz, px, py) >= SITES.radius + 20) &&
+    // Never in a living landmark's trigger area, with room to spare.
+    world.living.every((l) => triggerDistance(l, px, py) >= SITES.radius + 60);
   for (let r = 0; r <= 600; r += 40) {
     const n = r === 0 ? 1 : 16;
     for (let i = 0; i < n; i++) {

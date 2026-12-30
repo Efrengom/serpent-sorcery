@@ -1,8 +1,9 @@
 import { inView } from './camera';
-import { HAZARDS, SNAKE, type EnemyKind } from './config';
+import { HAZARDS, LANDMARKS, SNAKE, type EnemyKind } from './config';
 import { damageEnemy, enemyDistance, hurtPlayer } from './combat';
 import { addShake, burst } from './effects';
 import { difficulty, mapClock } from './enemies';
+import { sporeAttuned } from './landmarks';
 import { dist2 } from './math';
 import { clearanceAt } from './terrain';
 import type { Blast, Enemy, GroundKind, World } from './world';
@@ -141,12 +142,14 @@ const BLAST_LOOK: Record<Blast['look'], { color: string; core: string; sfx: 'eru
 function explode(world: World, b: Blast): void {
   const s = world.snake;
   const reach = b.r + SNAKE.hitRadius;
-  if (dist2(s.x, s.y, b.x, b.y) <= reach * reach) hurtPlayer(world, b.damage, b.source);
+  // The Spore Grotto's attunement: the map's own spore vents spare the serpent and burst harder on foes.
+  const attuned = b.look === 'spores' && b.source.kind === 'hazard' && sporeAttuned(world);
+  if (!attuned && dist2(s.x, s.y, b.x, b.y) <= reach * reach) hurtPlayer(world, b.damage, b.source);
   if (b.hitsFoes) {
     for (const e of world.enemies) {
       if (e.dead || e.hidden || e.kind === 'boss' || enemyDistance(e, b.x, b.y) > b.r) continue;
       const d = Math.sqrt(dist2(e.x, e.y, b.x, b.y)) || 1;
-      damageEnemy(world, e, b.damage, 'hazard', BLAST_LOOK[b.look].color, ((e.x - b.x) / d) * 220, ((e.y - b.y) / d) * 220);
+      damageEnemy(world, e, attuned ? b.damage * LANDMARKS.grotto.damage : b.damage, 'hazard', BLAST_LOOK[b.look].color, ((e.x - b.x) / d) * 220, ((e.y - b.y) / d) * 220);
     }
   }
   if (b.after) addGroundFx(world, b.x, b.y, b.after.r, b.after.life, b.after.kind ?? 'fire');

@@ -10,6 +10,7 @@ import { COLORS } from './palette';
 import { castSporeburst, placeCloud } from './sporeburst';
 import { castRay, clearanceAt, clearPath, pushOut } from './terrain';
 import { zeroSlow } from './ultimates';
+import { bellSlow, strikeStone } from './landmarks';
 import type { Breakable, Enemy, World } from './world';
 
 /** The spell each sigil casts. */
@@ -102,7 +103,7 @@ export function spawnBolt(
   damage: number,
   pierce: number,
   r: number,
-  opts: { seek?: boolean; bounces?: number; life?: number } = {},
+  opts: { seek?: boolean; bounces?: number; life?: number; mirror?: boolean } = {},
 ): void {
   if (world.bolts.length >= EFFECTS.maxBolts) return;
   const cfg = SPELLS.bolt;
@@ -118,6 +119,7 @@ export function spawnBolt(
     hit: [],
     seek: opts.seek ?? false,
     bounces: opts.bounces ?? 0,
+    mirror: opts.mirror,
   });
 }
 
@@ -598,7 +600,7 @@ export function updateFrost(world: World, dt: number): void {
  * slow it (bosses resist), and Glacier freezes it solid for a moment.
  */
 export function enemyTimeScale(world: World, e: Enemy, dt: number): number {
-  let scale = world.effects.enemyTimeScale * (e.elite === 'swift' ? ELITE_SWIFT_SCALE : 1) * zeroSlow(world, e);
+  let scale = world.effects.enemyTimeScale * (e.elite === 'swift' ? ELITE_SWIFT_SCALE : 1) * zeroSlow(world, e) * bellSlow(world, e);
   const field = frostAt(world, e.x, e.y, e.r * 0.5);
   // Rimeshot's chill slows a foe as a field would.
   const chilled = field !== null || e.chillUntil > world.time;
@@ -641,6 +643,7 @@ export function updateBolts(world: World, dt: number): void {
     let remove = b.life <= 0;
     if (clearanceAt(world.map.index, b.x, b.y) < b.r * 0.5) {
       burst(world, b.x, b.y, COLORS.bolt, 6, 160, { size: 2.5, life: 0.25 });
+      strikeStone(world, b.x, b.y);
       remove = true;
     }
     if (!remove) {
@@ -659,7 +662,8 @@ export function updateBolts(world: World, dt: number): void {
         if (enemyHitTest(e, b.x, b.y, b.r + 5)) {
           b.hit.push(e.id);
           const sp = Math.hypot(b.vx, b.vy) || 1;
-          boltHit(world, e, b.damage, (b.vx / sp) * 160, (b.vy / sp) * 160, b.x, b.y);
+          if (b.mirror) damageEnemy(world, e, b.damage, 'mirror', COLORS.bolt, (b.vx / sp) * 160, (b.vy / sp) * 160, b.x, b.y);
+          else boltHit(world, e, b.damage, (b.vx / sp) * 160, (b.vy / sp) * 160, b.x, b.y);
           b.pierce--;
           if (b.pierce < 0) {
             // Ricochet: a spent bolt bounces on to the nearest foe it hasn't hit.
