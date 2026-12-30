@@ -23,6 +23,8 @@ import {
   type LivingKind,
 } from '../landmarks';
 import { spawnEnemy } from '../enemies';
+import { castFireball, updateFireball } from '../fireball';
+import { castSporeburst, updateSporeburst } from '../sporeburst';
 import { emptyMetaLevels } from '../progression';
 import { solidBounds, solidDistance } from '../terrain';
 import { spawnBolt, updateBolts } from '../spells';
@@ -188,6 +190,27 @@ describe('Collapsed Hall: the roof comes down', () => {
     expect(h.working).toBe(false);
     for (let i = 0; i < 4; i++) enterNextMap(w);
     expect(living(w, 'hall').spent).toBe(false);
+  });
+
+  it.each([
+    ['a Fireball', castFireball, updateFireball],
+    ['a Sporeburst pod', castSporeburst, updateSporeburst],
+  ] as const)('%s bursting on the pillar sets it off, and one bursting elsewhere does not', (_name, cast, update) => {
+    for (const onPillar of [true, false]) {
+      const w = newWorld(1);
+      const h = living(w, 'hall');
+      const c = solidBounds(h.prop!);
+      const px = (c.x0 + c.x1) / 2;
+      const py = (c.y0 + c.y1) / 2;
+      w.snake.reset(px + 150, py, Math.PI);
+      cast(w, onPillar ? { x: px, y: py } : { x: px + 400, y: py }, 1);
+      for (let i = 0; i < 240 && !h.working; i++) {
+        w.time += DT;
+        update(w, DT);
+      }
+      expect(w.fireballs.length + w.sporePods.length).toBe(0);
+      expect(h.working).toBe(onPillar);
+    }
   });
 
   it('a nova reaching the pillar sets it off too, and heavier on a foe with more health', () => {

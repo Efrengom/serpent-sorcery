@@ -3,6 +3,7 @@ import { damageBreakable, eachBreakableNear } from './breakables';
 import { ASPECTS, DUOS, EVOLUTIONS, SPELLS } from './config';
 import { damageEnemy, enemyDistance, enemyHitTest } from './combat';
 import { addShake, burst } from './effects';
+import { strikeStone } from './landmarks';
 import { clamp, dist, TAU, type Vec } from './math';
 import { COLORS } from './palette';
 import { lobPoint } from './sporeburst';
@@ -95,6 +96,7 @@ function explode(world: World, f: Fireball, x: number, y: number): void {
     }
   }
   eachBreakableNear(world, x, y, radius, (b) => damageBreakable(world, b, damage));
+  strikeStone(world, x, y, radius);
   if (!f.ember) {
     addFlame(world, x, y, cfg.groundRadius * scale * (f.meteor ? evo.pool : 1), cfg.groundLife + (f.meteor ? evo.poolLife : 0), burnDps(world, cfg.groundDps, f.power));
   }

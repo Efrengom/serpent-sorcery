@@ -2,6 +2,7 @@ import { afflict, slowFoe } from './afflictions';
 import { ASPECTS, EVOLUTIONS, SNAKE, SPELLS } from './config';
 import { damageEnemy, enemyDistance } from './combat';
 import { addShake, burst } from './effects';
+import { strikeStone } from './landmarks';
 import { clamp, dist, TAU, type Vec } from './math';
 import { COLORS } from './palette';
 import { clearanceAt, pushOut } from './terrain';
@@ -96,6 +97,7 @@ function landPod(world: World, x: number, y: number, power: number): void {
     const d = dist(x, y, e.x, e.y) || 1;
     damageEnemy(world, e, cfg.podDamage * world.stats.damageMult * power, 'sporeburst', COLORS.sporeburst, ((e.x - x) / d) * 120, ((e.y - y) / d) * 120);
   }
+  strikeStone(world, x, y, cfg.podRadius);
   placeCloud(world, x, y, power);
   burst(world, x, y, COLORS.sporeburst, 16, 240, { size: 3, life: 0.45 });
   burst(world, x, y, COLORS.sporeCore, 5, 100, { kind: 'glow', size: 9, life: 0.35 });

@@ -313,11 +313,11 @@ export function springLevel(l: Living): number {
 
 // ---------------------------------------------------------------- Collapsed Hall
 
-/** A spell struck stone at (x, y): if that's the hall's cracked pillar, the roof begins to come down. */
-export function strikeStone(world: World, x: number, y: number): void {
+/** A spell struck stone at (x, y), or burst there and reached `reach` around it: if that's the hall's cracked pillar, the roof begins to come down. */
+export function strikeStone(world: World, x: number, y: number, reach = 18): void {
   const l = livingOf(world, 'hall');
   if (!l || l.spent || l.working || !l.prop) return;
-  if (solidDistance(l.prop, x, y) <= 18) startRoof(world, l);
+  if (solidDistance(l.prop, x, y) <= reach) startRoof(world, l);
 }
 
 function startRoof(world: World, l: Living): void {
