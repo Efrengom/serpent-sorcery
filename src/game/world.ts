@@ -15,6 +15,7 @@ import {
   bodyBonus,
   combineMods,
   computeStats,
+  emptyMutations,
   emptyOvercharge,
   emptyUpgradeLevels,
   KNOWN_DUOS,
@@ -22,6 +23,7 @@ import {
   overchargeMods,
   segmentsForLevel,
   type MetaLevels,
+  type MutationRanks,
   type OverchargeLevels,
   type PlayerStats,
   type RunMods,
@@ -185,6 +187,8 @@ export interface Enemy {
   /** Shocked by Overload, or chilled by Rimeshot, until this game time. */
   shockUntil: number;
   chillUntil: number;
+  /** Game time Barbed Scales may cut this foe again. */
+  barbedUntil: number;
   /** Damage over time from the serpent's magic (afflictions.ts), or null. */
   poison: Affliction | null;
   burning: Affliction | null;
@@ -229,6 +233,8 @@ export interface Bolt {
   /** Seeker bolts steer toward foes ahead; Ricochet bolts bounce this many more times. */
   seek: boolean;
   bounces: number;
+  /** A shot Mirror Scales sent back: its hits are credited to 'mirror' rather than 'bolt'. */
+  mirror?: boolean;
 }
 
 export interface EnemyShot {
@@ -244,6 +250,10 @@ export interface EnemyShot {
   source: HurtSource;
   /** How it's drawn: an orb of hostile magic, a drifting spore or an icicle. */
   look: 'orb' | 'spore' | 'icicle';
+  /** Who fired it (enemy id) and where it started, so Mirror Scales can send it back at the shooter. */
+  shooter?: number;
+  ox?: number;
+  oy?: number;
 }
 
 export interface Crystal {
@@ -376,6 +386,17 @@ export interface GroundFx {
   kind: GroundKind;
 }
 export type GroundKind = 'fire' | 'lava' | 'bramble' | 'ice';
+
+/** A pool of poison the serpent's tail left (Venom Trail). It never hurts the serpent; `t` runs up to `life`. */
+export interface Puddle {
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  life: number;
+  /** Poison a second it gives foes crossing it. */
+  dps: number;
+}
 
 /** A telegraphed blast: a circle marked on the ground that goes off after `delay` seconds. */
 export interface Blast {
@@ -568,6 +589,12 @@ export interface World {
   aspects: Partial<Record<SpellId, AspectId>>;
   duos: DuoId[];
   overcharge: OverchargeLevels;
+  /** Serpent mutation ranks (0-3) taken this run, and the venom puddles the tail has left. */
+  mutations: MutationRanks;
+  puddles: Puddle[];
+  /** Mirror Scales: the game time they glint ready again. Venom Trail: where the last puddle was dropped (null: none yet). */
+  mirrorReadyAt: number;
+  puddleFrom: Vec | null;
   /** Duos the save has unlocked, cards per level-up offer, rerolls and banishes left, and cards banished. */
   duoPool: DuoId[];
   cardCount: number;
@@ -758,6 +785,10 @@ export function createWorld(
     aspects: {},
     duos: [],
     overcharge: emptyOvercharge(),
+    mutations: emptyMutations(),
+    puddles: [],
+    mirrorReadyAt: 0,
+    puddleFrom: null,
     duoPool: grimoire ? [...grimoire.duos] : [...KNOWN_DUOS],
     cardCount: grimoire?.fourthCard ? 4 : 3,
     rerolls: LEVEL_TOOLS.rerolls + (grimoire?.rerolls ?? 0),

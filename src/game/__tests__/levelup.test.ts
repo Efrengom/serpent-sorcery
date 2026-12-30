@@ -86,12 +86,12 @@ describe('aspects, duos and overcharge in the roll (L4-L6)', () => {
     expect(KNOWN_DUOS.every((id) => DUOS[id].known)).toBe(true);
   });
 
-  it('fills the offer with endless overcharge once every rune is mastered', () => {
+  it('fills the offer with endless overcharge once every rune and mutation is mastered', () => {
     const up = emptyUpgradeLevels();
     for (const id of UPGRADE_IDS) up[id] = UPGRADES[id].maxLevel;
     const aspects = { bolt: 'seeker', lightning: 'overload', nova: 'shockwave' } as const;
     const evolved = { bolt: true, lightning: true, nova: true };
-    const choices = rollUpgradeChoices(up, emptyMetaLevels(), mulberry32(2), 3, ctx(40, { aspects, evolved, duos: KNOWN_DUOS, overcharge: { power: 4 } }));
+    const choices = rollUpgradeChoices(up, emptyMetaLevels(), mulberry32(2), 3, ctx(40, { aspects, evolved, duos: KNOWN_DUOS, overcharge: { power: 4 }, mutations: { barbs: 3, venom: 3, mirror: 3 } }));
     expect(choices.map((c) => c.kind)).toEqual(['overcharge', 'overcharge', 'overcharge']);
     expect(choices.find((c) => c.overcharge === 'power')?.nextLevel).toBe(5);
   });

@@ -10,7 +10,7 @@ import { addGroundFx, spawnBlast, updateHazards } from './hazards';
 import { MAP_ORDER, MAPS } from './maps';
 import type { BreakableLook, MapId } from './maps/types';
 import { clamp, TAU, type Vec } from './math';
-import { emptyMetaLevels } from './progression';
+import { emptyMetaLevels, emptyMutations } from './progression';
 import { RELIC_IDS, RELICS, type RelicId } from './relics';
 import { SITE_INFO, SITE_KINDS, SITES, type SiteKind } from './sites';
 import { castSpell, tickCooldowns, updateBeams, updateBolts, updateEchoes, updateFrost, updateNovas, updateWard } from './spells';
@@ -187,7 +187,7 @@ function openMiddle(w: World): Vec {
 
 /** Empties the world of everything a subject or run put in it, leaving the map. */
 function clearWorld(w: World): void {
-  for (const list of [w.enemies, w.portals, w.bolts, w.shots, w.crystals, w.breakables, w.refills, w.pickups, w.novas, w.arcs, w.frostFields, w.beams, w.echoes, w.shatters, w.constricts, w.particles, w.floaters, w.groundFx, w.blasts, w.vents, w.sites, w.living, w.stars, w.ultRings])
+  for (const list of [w.enemies, w.portals, w.bolts, w.shots, w.crystals, w.breakables, w.refills, w.pickups, w.novas, w.arcs, w.frostFields, w.beams, w.echoes, w.shatters, w.constricts, w.particles, w.floaters, w.groundFx, w.puddles, w.blasts, w.vents, w.sites, w.stars, w.ultRings, w.living])
     list.length = 0;
   Object.assign(w, {
     ward: null,
@@ -212,6 +212,9 @@ function clearWorld(w: World): void {
     tempered: {},
     aspects: {},
     duos: [],
+    mutations: emptyMutations(),
+    mirrorReadyAt: 0,
+    puddleFrom: null,
     mapStart: w.time,
   });
   for (const id of Object.keys(w.evolved) as SpellId[]) w.evolved[id] = false;

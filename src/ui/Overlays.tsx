@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useState, type ComponentProps, type CSSProperties } from 'react';
-import { HEAT, SPELL_IDS, SPELLS, type SpellId } from '../game/config';
+import { HEAT, MUTATION_IDS, MUTATIONS, SPELL_IDS, SPELLS, type MutationId, type SpellId } from '../game/config';
 import { MOVE_ACTIONS, primaryKeyLabel } from '../game/keys';
 import { formatTime } from '../game/math';
 import type { GameOptions } from '../game/options';
@@ -13,7 +13,7 @@ import { RELICS, type RelicId } from '../game/relics';
 import { ULTIMATES, ultimateFor } from '../game/ultimates';
 import { canBanish, type UpgradeChoice } from '../game/progression';
 import { describeHurt, worstHurt, type RunRecap } from '../game/recap';
-import { CoilIcon, RelicIcon, Shard, UpgradeGlyph } from './art';
+import { CoilIcon, PixelIcon, RelicIcon, Shard, UpgradeGlyph } from './art';
 import { BindingsContext, KeyHint, OptionsPanel } from './Options';
 import { SigilIcon, SPELL_UI } from './SigilIcon';
 import { VolumeControls } from './VolumeControls';
@@ -47,6 +47,8 @@ function cardKind(c: UpgradeChoice): string {
       return 'Duo evolution';
     case 'overcharge':
       return `Overcharge · rank ${c.nextLevel}`;
+    case 'mutation':
+      return `Mutation · rank ${c.nextLevel} / ${c.maxLevel}`;
     default:
       return c.nextLevel === 1 ? `New · max ${c.maxLevel}` : `Lv ${c.nextLevel - 1} → ${c.nextLevel} / ${c.maxLevel}`;
   }
@@ -124,7 +126,7 @@ export function LevelUpPanel({
               <span className="card-name">{c.name}</span>
               <span className="card-level">{cardKind(c)}</span>
               <span className="card-pips">
-                {c.kind === 'upgrade' &&
+                {(c.kind === 'upgrade' || c.kind === 'mutation') &&
                   Array.from({ length: c.maxLevel }, (_, k) => (
                     <i key={k} className={k < c.nextLevel - 1 ? 'on' : k === c.nextLevel - 1 ? 'next' : ''} />
                   ))}
@@ -375,13 +377,17 @@ export function PauseMenu({
   );
 }
 
+const isMutation = (id: string): id is MutationId => (MUTATION_IDS as string[]).includes(id);
+
 /** What ended the run, and how much each spell contributed. */
 function RunRecapView({ recap, ultimate }: { recap: RunRecap; ultimate: string }) {
   // Damage from lava, vents and the like isn't yours, so it gets a line below rather than a row.
-  const used: (SpellId | 'constrict' | 'ultimate')[] = SPELL_IDS.filter((id) => recap.spells[id].casts > 0);
-  const rows: (SpellId | 'constrict' | 'ultimate')[] = used.length > 0 ? used : SPELL_IDS.slice(0, 3);
+  const used: (SpellId | 'constrict' | 'ultimate' | MutationId)[] = SPELL_IDS.filter((id) => recap.spells[id].casts > 0);
+  const rows: (SpellId | 'constrict' | 'ultimate' | MutationId)[] = used.length > 0 ? used : SPELL_IDS.slice(0, 3);
   if (recap.spells.constrict.casts > 0) rows.push('constrict');
   if (recap.spells.ultimate?.casts > 0) rows.push('ultimate');
+  // A mutation has no casts to count: it earns a row by dealing damage.
+  for (const m of MUTATION_IDS) if (recap.spells[m]?.damage > 0) rows.push(m);
   const total = rows.reduce((sum, id) => sum + recap.spells[id].damage, 0);
   const worst = worstHurt(recap);
   const { perfect, clean, rough } = recap.casts;
@@ -422,6 +428,26 @@ function RunRecapView({ recap, ultimate }: { recap: RunRecap; ultimate: string }
                   {ultimate}
                   <span className="recap-sub">
                     {s.kills} {s.kills === 1 ? 'kill' : 'kills'} · {s.casts} {s.casts === 1 ? 'cast' : 'casts'}
+                  </span>
+                </span>
+                <span className="recap-bar">
+                  <i />
+                </span>
+                <span className="recap-num" title="Damage dealt">
+                  {Math.round(s.damage).toLocaleString()}
+                </span>
+              </div>
+            );
+          }
+          if (isMutation(id)) {
+            const m = id;
+            return (
+              <div key={id} className="recap-row" style={{ '--spell': '#8cff6a', '--share': `${total > 0 ? (s.damage / total) * 100 : 0}%` } as CSSProperties} data-source={id}>
+                <PixelIcon name={m} scale={3} />
+                <span className="recap-name">
+                  {MUTATIONS[m].name}
+                  <span className="recap-sub">
+                    {s.kills} {s.kills === 1 ? 'kill' : 'kills'}
                   </span>
                 </span>
                 <span className="recap-bar">

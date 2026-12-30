@@ -196,7 +196,7 @@ The tests in `src/game/__tests__/gesture*.test.ts` include a sweep of 300 random
 
 Once the serpent is long enough to bend into a full loop (about 22 segments, around level 6; a banner announces it), **loop your body around foes to crush them**. The loop closes when the head comes back within 30 units of a body point at least 10 segments back. Every foe inside takes 45 damage (scaled by spell damage), is held still for 1.1 s (bosses shrug that off) and is pulled toward the middle. As the head comes around a loop that would catch foes, a dashed line shows the gap left to close. Loops with nothing inside do nothing (unless one rings the Catacombs' bell, below), and crushes are at least 1.2 s apart. Constrict has its own row in the game-over recap. Tuning is `CONSTRICT` in `config.ts` and the logic is in `src/game/constrict.ts`.
 
-The serpent now starts with 8 segments and grows 3 per level (it used to be 6 and 2) so Constrict arrives mid-run. The body is still harmless to you and to enemies, so a longer serpent has no downside.
+The serpent now starts with 8 segments and grows 3 per level (it used to be 6 and 2) so Constrict arrives mid-run. Unaided, the body is harmless to you and to enemies (only heads bite), so length is what Constrict needs. From level 5 the level-up offer can give the body a job of its own: see **Serpent mutations** below.
 
 ## Spell evolutions
 
@@ -229,6 +229,18 @@ From level 5, **aspects** join the offer: two for each spell that change how it 
 | Frost Field | **Shatter**: foes dying in a field burst for 40% of their max health against neighbours | **Permafrost**: fields last twice as long and are 25% wider |
 
 When both spells of a pair have **evolved**, a **duo** card can appear: Stormlance (Bolt + Lightning: hits arc lightning), Rimeshot (Bolt + Frost: hits chill), Shatterstorm (Lightning + Frost: double damage to chilled foes), Thunderclap (Nova + Lightning: the ring calls lightning on 4 foes), Bulwark (Ward + Nova: every blocked hit releases a Nova) and Blizzard (Nova + Frost: each Nova leaves a field). Stormlance, Thunderclap and Blizzard are known from the start; the Grimoire teaches the rest.
+
+### Serpent mutations
+
+Also from level 5, **mutation** cards give the body a job. Each has 3 ranks, shown as pips on the card; taking a rank offers the next one, and a mutation at rank 3 leaves the pool (or earlier if banished). The ranks carry down every map. A mutation that deals damage gets its own row in the game-over recap. Empower does not strengthen Barbed Scales or Venom Trail (like Constrict, they are the body's own work); Mirror Scales' bolts are bolts, so it does.
+
+| Mutation | Rank 1 / 2 / 3 |
+| --- | --- |
+| **Barbed Scales** | Foes touching any body segment (the head already bites) take 6 / 9 / 12 damage (scaled by spell damage), at most every 0.5 s each, and are shoved off. Bone spikes show on the body, longer with each rank. |
+| **Venom Trail** | The tail drops a poison puddle every 30 units of travel, each lasting 2.5 / 3 / 3.5 s. A foe crossing one (bosses too) is poisoned for 3 s at 4 / 6 / 8 a second. Puddles never hurt the serpent. |
+| **Mirror Scales** | A foe's shot that strikes the body (not the head) flies back at its shooter as a bolt (1× / 1.25× / 1.5× a bolt's damage). Ready again after 6 / 4.5 / 3 s; while it is ready, a pale sheen runs along the body. |
+
+Tuning is `MUTATIONS`, `MUTATION_FROM_LEVEL` and `MUTATION_MAX_RANK` in `config.ts`; the logic is in `src/game/mutations.ts`.
 
 Once nothing else is left to offer, endless **overcharge** cards fill the offer: +6% spell damage, +12 max health (and a heal), or 3% shorter cooldowns (down to half).
 
@@ -432,6 +444,7 @@ The catalog and the stage are `src/game/inspect.ts`, the screen `src/ui/Inspecto
 - `ULTIMATE`: how charged an ultimate starts and its cooldown floor (each ultimate's own numbers are in `src/game/ultimates.ts`, each relic's in `src/game/relics.ts`, and the Grimoire's prices in `src/game/grimoire.ts`)
 - `CLEAN_CAST`: per-sigil Perfect and Clean thresholds and their power bonus
 - `CONSTRICT`: loop closing distance, damage, hold, pull and cooldown
+- `MUTATIONS`, `MUTATION_FROM_LEVEL`: each serpent mutation's damage, timing and puddle numbers by rank, and the level they first appear
 - `ENEMIES`: per-type health, speed, damage, XP, telegraph timings, boss attack patterns
 - `DIRECTOR`: spawn rate curve, alive cap, enemy-type unlock times, boss timing, difficulty scaling over the time on each map
 - `PROGRESSION`: XP curve, passive survival XP, crystal cap
@@ -489,6 +502,7 @@ src/game/            framework-free game code (no React)
   curses.ts          optional pre-run curses and the shard multiplier
   cast.ts            clean-cast grading from the recognizer's confidence
   constrict.ts       loop detection and the Constrict crush
+  mutations.ts       serpent mutations: barbs, venom puddles and the mirror
   render.ts          the renderer: the low-res view and its upscale, edge arrows, text, the sigil trail overlay
   minimap.ts         the map overview in the corner
   inspect.ts         the development inspector: every sprite and effect, and the stage it is shown on
